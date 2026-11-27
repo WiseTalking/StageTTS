@@ -187,30 +187,45 @@ function pickCandidate(candidates: string[] | undefined, available: string[]): s
  */
 function scaleToParameterRange(
   core: {
-    getParameterMinimumValue?: (id: string) => number;
-    getParameterMaximumValue?: (id: string) => number;
+    getParameterIndex?: (id: string) => number;
+    getParameterMinimumValue?: (index: number) => number;
+    getParameterMaximumValue?: (index: number) => number;
   },
   id: string,
   value: number,
 ): number {
-  let min = -1;
-  let max = 1;
+  // Cubism 的 min/max 接口按“参数索引”取值，传 id 会拿不到范围
+  let min: number | null = null;
+  let max: number | null = null;
   try {
-    const rawMin = core.getParameterMinimumValue?.(id);
-    const rawMax = core.getParameterMaximumValue?.(id);
-    if (typeof rawMin === "number" && Number.isFinite(rawMin)) {
-      min = rawMin;
-    }
-    if (typeof rawMax === "number" && Number.isFinite(rawMax)) {
-      max = rawMax;
+    const index = core.getParameterIndex?.(id) ?? -1;
+    if (index >= 0) {
+      const rawMin = core.getParameterMinimumValue?.(index);
+      const rawMax = core.getParameterMaximumValue?.(index);
+      if (typeof rawMin === number && Number.isFinite(rawMin)) {
+        min = rawMin;
+      }
+      if (typeof rawMax === number && Number.isFinite(rawMax)) {
+        max = rawMax;
+      }
     }
   } catch {
-    /* 保留默认范围 */
+    /* 走启发式 */
   }
-  if (value >= 0) {
-    return value * max;
+  if (min === null || max === null) {
+    const upper = id.toUpperCase();
+    if (upper.includes("ANGLE")) {
+      min = -30;
+      max = 30;
+    } else if (upper.includes("BODY")) {
+      min = -10;
+      max = 10;
+    } else {
+      min = -1;
+      max = 1;
+    }
   }
-  return value * Math.abs(min);
+  return value >= 0 ? value * max : value * Math.abs(min);
 }
 
 const EMOTION_LABEL: Record<string, string> = {
@@ -301,6 +316,8 @@ export const VirtualStage: React.FC = () => {
   const [forceAction, setForceAction] = useState<{ params: Record<string, Array<[number, number]>>; startedAt: number; duration: number } | null>(null);
   const forceActionRef = useRef<typeof forceAction>(null);
   const [motionsOff, setMotionsOff] = useState(false);
+  const [mouthTest, setMouthTest] = useState(false);
+  const mouthTestRef = useRef(false);
   const [liveInfo, setLiveInfo] = useState("");
   const [zoom, setZoom] = useState(1.15);
   const zoomRef = useRef(1.15);
@@ -313,6 +330,7 @@ export const VirtualStage: React.FC = () => {
   const [manualArm] = useState(0);
   const manualArmRef = useRef(0);
   const manualRef = useRef(manualAngle);
+  mouthTestRef.current = mouthTest;
   manualRef.current = manualAngle;
   manualArmRef.current = manualArm;
   forceActionRef.current = forceAction;
@@ -446,6 +464,7 @@ export const VirtualStage: React.FC = () => {
   const cueRef = useRef<AvatarActionCue | null>(null);
   const mouthRef = useRef(0);
   const paramResolverRef = useRef<(canonical: string) => string | null>(() => null);
+  const lipSyncIdsRef = useRef<string[]>([]);
   const timeRef = useRef(0);
 
   zoomRef.current = zoom;
@@ -478,7 +497,9 @@ export const VirtualStage: React.FC = () => {
       }
     }
     const frame = forcedActive ? null : cueRef.current;
-    const mouthValue = mouthRef.current;
+    const mouthValue = mouthTestRef.current
+      ? 0.5 + 0.5 * Math.sin(performance.now() / 90)
+      : mouthRef.current;
     const time = timeRef.current;
     if (frame) {
       for (const [name, value] of Object.entries(frame.params)) {
@@ -504,9 +525,25 @@ export const VirtualStage: React.FC = () => {
       }
     }
     try {
-      const mouthId = resolveParam("ParamMouthOpenY");
-      if (mouthId) {
-        core.setParameterValueById(mouthId, mouthValue, 1);
+      const lipIds = lipSyncIdsRef.current;
+      if (lipIds.length) {
+        for (const id of lipIds) {
+          core.setParameterValueById(id, mouthValue * (core.getParameterMaximumValue?.(id) ?? 1), 1);
+        }
+      } else {
+        const mouthId = resolveParam("ParamMouthOpenY");
+        if (mouthId) {
+          core.setParameterValueById(mouthId, mouthValue, 1);
+        } else {
+          const upId = resolveParam("ParamMouthUp");
+          const downId = resolveParam("ParamMouthDown");
+          if (upId) {
+            core.setParameterValueById(upId, mouthValue, 1);
+          }
+          if (downId) {
+            core.setParameterValueById(downId, mouthValue * 0.6, 1);
+          }
+        }
       }
     } catch {
       /* 无此参数 */
@@ -673,6 +710,15 @@ export const VirtualStage: React.FC = () => {
           | undefined;
         const params: string[] = core?._parameterIds ? Array.from(core._parameterIds) : [];
         paramResolverRef.current = buildParamResolver(params);
+        try {
+          const groups = (model.internalModel as unknown as {
+            settings?: { groups?: Array<{ Name?: string; Ids?: string[] }> };
+          })?.settings?.groups ?? [];
+          const lip = groups.find((group) => group?.Name === "LipSync");
+          lipSyncIdsRef.current = Array.isArray(lip?.Ids) ? lip!.Ids!.filter(Boolean) : [];
+        } catch {
+          lipSyncIdsRef.current = [];
+        }
         const hasArm = params.some((id) => id.startsWith("ParamArm"));
         const bodyShape = model.height > model.width * 1.4 ? "全身" : "半身";
         setDebugInfo(
@@ -927,6 +973,13 @@ export const VirtualStage: React.FC = () => {
           className="h-6 rounded bg-[#1e1e1e] px-3 text-[11px] text-neutral-400 hover:bg-[#2a2a2a]"
         >
           回到开头
+        </button>
+        <button
+          type="button"
+          onClick={() => setMouthTest((value) => !value)}
+          className="h-6 rounded bg-[#1e1e1e] px-2 text-[10px] text-neutral-400 hover:bg-[#2a2a2a]"
+        >
+          {mouthTest ? "口型测试中" : "口型测试"}
         </button>
         <button
           type="button"
