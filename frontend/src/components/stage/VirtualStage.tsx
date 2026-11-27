@@ -77,13 +77,6 @@ const FALLBACK_ACTIONS: Record<string, { params: Record<string, Array<[number, n
   angry: { duration: 1.1, params: { ParamBrowLY: [[0, 0], [0.2, 0.6], [1, 0]], ParamMouthForm: [[0, 0], [0.2, -0.7], [1, 0]] } },
 };
 
-/** 动作表里用的是归一化值，Cubism 的角度参数是度数（-30..30），需要换算。 */
-  if (id.startsWith("ParamBodyAngle")) {
-    return 10;
-  }
-  return 1;
-}
-
 /** 参数名兼容层：新式 ParamAngleX 与旧式 PARAM_ANGLE_X 都能匹配到模型真实 ID。 */
 const PARAM_ALIASES: Record<string, string[]> = {
   ParamArmLA: ["ParamArmL", "PARAM_ARM_L_A", "PARAM_ARM_L"],
