@@ -2,6 +2,7 @@ import * as PIXI from "pixi.js";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchAvatarCatalog, fetchAvatarCues, type AvatarCuesResponse } from "../../services/avatarApi";
+import { LIVE2D_MODELS } from "../../lib/live2dModels";
 import { useProjectStore } from "../../store/useProjectStore";
 import type { AvatarActionCue } from "../../types/stage";
 
@@ -13,13 +14,7 @@ declare global {
 
 const CORE_SCRIPT = "/live2d/live2dcubismcore.min.js";
 
-const DEFAULT_MODELS = [
-  { label: "Haru（官方样例）", url: "/assets/models/Haru/Haru.model3.json" },
-  { label: "Hiyori（官方样例）", url: "/assets/models/Hiyori/Hiyori.model3.json" },
-  { label: "Mark（官方样例·男）", url: "/assets/models/Mark/Mark.model3.json" },
-  { label: "Natori（官方样例·男）", url: "/assets/models/Natori/Natori.model3.json" },
-  { label: "Rice（官方样例）", url: "/assets/models/Rice/Rice.model3.json" },
-];
+const DEFAULT_MODELS = LIVE2D_MODELS;
 
 let coreScriptLoader: Promise<boolean> | null = null;
 let live2dModuleLoader: Promise<typeof import("pixi-live2d-display-lipsyncpatch/cubism4") | null> | null = null;
@@ -74,6 +69,17 @@ const FALLBACK_ACTIONS: Record<string, { params: Record<string, Array<[number, n
   cry: { duration: 1.5, params: { ParamMouthForm: [[0, 0], [0.3, -0.75], [0.8, -0.6], [1, 0]], ParamBrowLY: [[0, 0], [0.3, -0.6], [1, 0]] } },
   angry: { duration: 1.1, params: { ParamBrowLY: [[0, 0], [0.2, 0.6], [1, 0]], ParamMouthForm: [[0, 0], [0.2, -0.7], [1, 0]] } },
 };
+
+/** 动作表里用的是归一化值，Cubism 的角度参数是度数（-30..30），需要换算。 */
+function paramScale(id: string): number {
+  if (id === "ParamAngleX" || id === "ParamAngleY" || id === "ParamAngleZ") {
+    return 30;
+  }
+  if (id.startsWith("ParamBodyAngle")) {
+    return 10;
+  }
+  return 1;
+}
 
 const EMOTION_LABEL: Record<string, string> = {
   neutral: "平静",
@@ -162,6 +168,10 @@ export const VirtualStage: React.FC = () => {
   const [catalog, setCatalog] = useState<Record<string, { params: Record<string, Array<[number, number]>>; duration: number }>>({});
   const [forceAction, setForceAction] = useState<{ params: Record<string, Array<[number, number]>>; startedAt: number; duration: number } | null>(null);
   const forceActionRef = useRef<typeof forceAction>(null);
+  const [motionsOff, setMotionsOff] = useState(false);
+  const [manualAngle, setManualAngle] = useState({ x: 0, y: 0, z: 0 });
+  const manualRef = useRef(manualAngle);
+  manualRef.current = manualAngle;
   forceActionRef.current = forceAction;
 
   const projectId = script?.project_id ?? null;
@@ -310,7 +320,7 @@ export const VirtualStage: React.FC = () => {
       const progress = Math.min(1, (performance.now() - forced.startedAt) / (forced.duration * 1000));
       for (const [name, track] of Object.entries(forced.params)) {
         try {
-          core.setParameterValueById(name, lerpTrack(track, progress), 1);
+          core.setParameterValueById(name, lerpTrack(track, progress) * paramScale(name), 1);
         } catch {
           /* 忽略未知参数 */
         }
@@ -322,7 +332,7 @@ export const VirtualStage: React.FC = () => {
     if (frame) {
       for (const [name, value] of Object.entries(frame.params)) {
         try {
-          core.setParameterValueById(name, value, 1);
+          core.setParameterValueById(name, value * paramScale(name), 1);
         } catch {
           /* 模型没有该参数时忽略 */
         }
@@ -332,7 +342,7 @@ export const VirtualStage: React.FC = () => {
         : 1;
       for (const [name, track] of Object.entries(frame.action_params)) {
         try {
-          core.setParameterValueById(name, lerpTrack(track, progress), 1);
+          core.setParameterValueById(name, lerpTrack(track, progress) * paramScale(name), 1);
         } catch {
           /* 忽略未知参数 */
         }
@@ -343,12 +353,43 @@ export const VirtualStage: React.FC = () => {
     } catch {
       /* 无此参数 */
     }
-    try {
-      core.setParameterValueById("ParamMouthForm", 0.2 + mouthValue * 0.4, 1);
-    } catch {
-      /* 无此参数 */
+    const manual = manualRef.current;
+    if (manual.x || manual.y || manual.z) {
+      try {
+        core.setParameterValueById("ParamAngleX", manual.x, 1);
+        core.setParameterValueById("ParamAngleY", manual.y, 1);
+        core.setParameterValueById("ParamAngleZ", manual.z, 1);
+      } catch {
+        /* 无此参数 */
+      }
+    }
+    const actionProvidesMouthForm = Boolean(
+      (frame && ("ParamMouthForm" in frame.action_params || "ParamMouthForm" in frame.params)) ||
+        (forcedActive && forced && "ParamMouthForm" in forced.params),
+    );
+    if (!actionProvidesMouthForm) {
+      try {
+        core.setParameterValueById("ParamMouthForm", 0.2 + mouthValue * 0.4, 1);
+      } catch {
+        /* 无此参数 */
+      }
     }
   }, []);
+
+  useEffect(() => {
+    const model = modelRef.current;
+    const manager = (model?.internalModel as unknown as { motionManager?: Record<string, unknown> })?.motionManager;
+    if (!manager) {
+      return;
+    }
+    const holder = manager as unknown as { update?: (...args: unknown[]) => boolean; __original?: (...args: unknown[]) => boolean };
+    if (motionsOff) {
+      holder.__original = holder.update;
+      holder.update = () => false;
+    } else if (holder.__original) {
+      holder.update = holder.__original;
+    }
+  }, [motionsOff, modelLoaded]);
 
   // 加载 Live2D 模型
   useEffect(() => {
@@ -410,6 +451,7 @@ export const VirtualStage: React.FC = () => {
         };
         fit();
         app.stage.addChild(model);
+        (model as unknown as { autoUpdate: boolean }).autoUpdate = false;
         (model as unknown as { autoUpdate: boolean }).autoUpdate = false;
         modelRef.current = model;
         // 停用模型自带动作，否则它每帧覆盖头部/眼睛参数，表现层只能看到口型
@@ -479,6 +521,13 @@ export const VirtualStage: React.FC = () => {
       const deltaMs = Math.min(100, Math.max(0, now - last));
       last = now;
       applyLive2D();
+      const currentModel = modelRef.current;
+      const coreUpdate = (currentModel?.internalModel as unknown as { coreModel?: { update?: () => void } })?.coreModel;
+      try {
+        coreUpdate?.update?.();
+      } catch {
+        /* 某些模型在动作未初始化时会抛错，忽略即可 */
+      }
       const model = modelRef.current;
       if (model && typeof model.update === "function") {
         try {
@@ -637,6 +686,13 @@ export const VirtualStage: React.FC = () => {
         >
           回到开头
         </button>
+        <button
+          type="button"
+          onClick={() => setMotionsOff((value) => !value)}
+          className="h-6 rounded bg-[#1e1e1e] px-2 text-[10px] text-neutral-400 hover:bg-[#2a2a2a]"
+        >
+          {motionsOff ? "自带动作已停" : "停用自带动作"}
+        </button>
         <div className="flex items-center gap-1">
           {([["nod", "点头"], ["shake_head", "摇头"], ["wave", "挥手"], ["laugh", "笑"], ["cry", "哭"], ["angry", "生气"]] as const).map(([id, label]) => {
             const item = catalog[id];
@@ -660,6 +716,28 @@ export const VirtualStage: React.FC = () => {
             );
           })}
         </div>
+        <label className="flex items-center gap-1 text-[10px] text-neutral-500">
+          X
+          <input
+            type="range"
+            min={-30}
+            max={30}
+            value={manualAngle.x}
+            onChange={(event) => setManualAngle((prev) => ({ ...prev, x: Number(event.target.value) }))}
+            className="w-16"
+          />
+        </label>
+        <label className="flex items-center gap-1 text-[10px] text-neutral-500">
+          Y
+          <input
+            type="range"
+            min={-30}
+            max={30}
+            value={manualAngle.y}
+            onChange={(event) => setManualAngle((prev) => ({ ...prev, y: Number(event.target.value) }))}
+            className="w-16"
+          />
+        </label>
         <div className="relative h-1 flex-1 overflow-hidden rounded bg-[#1c1c1c]">
           <div
             className="absolute inset-y-0 left-0 bg-[#3b82f6]"
