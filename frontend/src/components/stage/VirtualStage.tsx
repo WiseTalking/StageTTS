@@ -309,8 +309,8 @@ export const VirtualStage: React.FC = () => {
   const motionGroupRef = useRef<string[]>([]);
   const [motionGroups, setMotionGroups] = useState<string[]>([]);
   const [expressions, setExpressions] = useState<string[]>([]);
-  const [manualAngle, setManualAngle] = useState({ x: 0, y: 0, z: 0 });
-  const [manualArm, setManualArm] = useState(0);
+  const [manualAngle] = useState({ x: 0, y: 0, z: 0 });
+  const [manualArm] = useState(0);
   const manualArmRef = useRef(0);
   const manualRef = useRef(manualAngle);
   manualRef.current = manualAngle;
@@ -1004,40 +1004,6 @@ export const VirtualStage: React.FC = () => {
             );
           })}
         </div>
-        <label className="flex items-center gap-1 text-[10px] text-neutral-500">
-          X
-          <input
-            type="range"
-            min={-30}
-            max={30}
-            value={manualAngle.x}
-            onChange={(event) => setManualAngle((prev) => ({ ...prev, x: Number(event.target.value) }))}
-            className="w-16"
-          />
-        </label>
-        <label className="flex items-center gap-1 text-[10px] text-neutral-500">
-          Y
-          <input
-            type="range"
-            min={-30}
-            max={30}
-            value={manualAngle.y}
-            onChange={(event) => setManualAngle((prev) => ({ ...prev, y: Number(event.target.value) }))}
-            className="w-16"
-          />
-        </label>
-        <label className="flex items-center gap-1 text-[10px] text-neutral-500">
-          手臂
-          <input
-            type="range"
-            min={-1}
-            max={1}
-            step={0.05}
-            value={manualArm}
-            onChange={(event) => setManualArm(Number(event.target.value))}
-            className="w-16"
-          />
-        </label>
         <div className="relative h-1 flex-1 overflow-hidden rounded bg-[#1c1c1c]">
           <div
             className="absolute inset-y-0 left-0 bg-[#3b82f6]"
