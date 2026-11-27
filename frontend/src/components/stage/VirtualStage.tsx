@@ -114,6 +114,21 @@ function buildParamResolver(ids: string[]): (canonical: string) => string | null
         return hit;
       }
     }
+    // 多段骨骼（如 Mao 的 ParamArmLA01/02/03）用前缀匹配兜底
+    const wanted = normalizeParamId(canonical);
+    for (const [key, id] of index) {
+      if (key.startsWith(wanted)) {
+        return id;
+      }
+    }
+    const short = wanted.replace(/A$/, "");
+    if (short !== wanted) {
+      for (const [key, id] of index) {
+        if (key.startsWith(short)) {
+          return id;
+        }
+      }
+    }
     return null;
   };
 }
