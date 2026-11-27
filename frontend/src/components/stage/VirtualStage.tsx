@@ -78,10 +78,6 @@ const FALLBACK_ACTIONS: Record<string, { params: Record<string, Array<[number, n
 };
 
 /** 动作表里用的是归一化值，Cubism 的角度参数是度数（-30..30），需要换算。 */
-function paramScale(id: string): number {
-  if (id === "ParamAngleX" || id === "ParamAngleY" || id === "ParamAngleZ") {
-    return 30;
-  }
   if (id.startsWith("ParamBodyAngle")) {
     return 10;
   }
@@ -175,6 +171,38 @@ function pickCandidate(candidates: string[] | undefined, available: string[]): s
     }
   }
   return null;
+}
+
+/**
+ * 把动作表里的归一化值（-1..1）映射到参数真实取值范围。
+ * 不同模型的 ParamAngle* 可能是 -30..30，也可能是 -10..10，写死系数会偏小。
+ */
+function scaleToParameterRange(
+  core: {
+    getParameterMinimumValue?: (id: string) => number;
+    getParameterMaximumValue?: (id: string) => number;
+  },
+  id: string,
+  value: number,
+): number {
+  let min = -1;
+  let max = 1;
+  try {
+    const rawMin = core.getParameterMinimumValue?.(id);
+    const rawMax = core.getParameterMaximumValue?.(id);
+    if (typeof rawMin === "number" && Number.isFinite(rawMin)) {
+      min = rawMin;
+    }
+    if (typeof rawMax === "number" && Number.isFinite(rawMax)) {
+      max = rawMax;
+    }
+  } catch {
+    /* 保留默认范围 */
+  }
+  if (value >= 0) {
+    return value * max;
+  }
+  return value * Math.abs(min);
 }
 
 const EMOTION_LABEL: Record<string, string> = {
@@ -431,7 +459,7 @@ export const VirtualStage: React.FC = () => {
         try {
           const resolved = resolveParam(name);
           if (resolved) {
-            core.setParameterValueById(resolved, lerpTrack(track, progress) * paramScale(name), 1);
+            core.setParameterValueById(resolved, scaleToParameterRange(core, resolved, lerpTrack(track, progress)), 1);
           }
         } catch {
           /* 忽略未知参数 */
@@ -446,7 +474,7 @@ export const VirtualStage: React.FC = () => {
         try {
           const resolved = resolveParam(name);
         if (resolved) {
-          core.setParameterValueById(resolved, value * paramScale(name), 1);
+          core.setParameterValueById(resolved, scaleToParameterRange(core, resolved, value), 1);
         }
         } catch {
           /* 模型没有该参数时忽略 */
@@ -457,7 +485,8 @@ export const VirtualStage: React.FC = () => {
         : 1;
       for (const [name, track] of Object.entries(frame.action_params)) {
         try {
-          core.setParameterValueById(name, lerpTrack(track, progress) * paramScale(name), 1);
+          const mapped = scaleToParameterRange(core, name, lerpTrack(track, progress));
+            core.setParameterValueById(name, mapped, 1);
         } catch {
           /* 忽略未知参数 */
         }
