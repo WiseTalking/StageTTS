@@ -139,6 +139,15 @@ const ACTION_MOTION_CANDIDATES: Record<string, string[]> = {
   cry: ["Flick", "Idle"],
   angry: ["Tap", "Flick"],
   sigh: ["Flick"],
+  bow: ["Flick", "Tap"],
+  tilt_left: ["Flick"],
+  tilt_right: ["Flick"],
+  look_left: ["Flick"],
+  look_right: ["Flick"],
+  surprised: ["Flick", "Tap"],
+  think: ["Idle"],
+  clap: ["Tap"],
+  stretch: ["Idle", "Flick"],
   step_back: ["Flick"],
   turn_left: ["Flick"],
   turn_right: ["Flick"],
@@ -922,7 +931,7 @@ export const VirtualStage: React.FC = () => {
           />
         </label>
         <div className="flex items-center gap-1">
-          {([["nod", "点头"], ["shake_head", "摇头"], ["wave", "挥手"], ["laugh", "笑"], ["cry", "哭"], ["angry", "生气"]] as const).map(([id, label]) => {
+          {([["nod", "点头"], ["shake_head", "摇头"], ["wave", "挥手"], ["bow", "鞠躬"], ["clap", "鼓掌"], ["laugh", "笑"], ["cry", "哭"], ["angry", "生气"], ["surprised", "惊讶"], ["think", "思考"], ["tilt_left", "歪头"], ["look_left", "看左"], ["look_right", "看右"], ["stretch", "伸展"], ["point", "指向"], ["step_back", "后退"], ["breath", "呼吸"]] as const).map(([id, label]) => {
             const item = catalog[id];
             return (
               <button
