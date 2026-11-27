@@ -11,6 +11,14 @@ declare global {
 }
 
 const LIVE2D_SCRIPTS = ["/live2d/live2dcubismcore.min.js", "/live2d/cubism4.min.js"];
+
+const DEFAULT_MODELS = [
+  { label: "Haru（官方样例）", url: "/assets/models/Haru/Haru.model3.json" },
+  { label: "Hiyori（官方样例）", url: "/assets/models/Hiyori/Hiyori.model3.json" },
+  { label: "Mark（官方样例·男）", url: "/assets/models/Mark/Mark.model3.json" },
+  { label: "Natori（官方样例·男）", url: "/assets/models/Natori/Natori.model3.json" },
+  { label: "Rice（官方样例）", url: "/assets/models/Rice/Rice.model3.json" },
+];
 let live2dLoader: Promise<boolean> | null = null;
 
 function loadLive2DRuntime(): Promise<boolean> {
@@ -349,6 +357,27 @@ export const VirtualStage: React.FC = () => {
       <div className="flex h-8 shrink-0 items-center justify-between border-b border-[#242424] px-3 text-[11px] text-neutral-400">
         <div className="flex items-center gap-2">
           <span className="rounded bg-[#1c1c1c] px-1.5 py-0.5 text-[10px] text-neutral-300">虚拟舞台</span>
+          <select
+            value={modelUrl}
+            onChange={(event) => {
+              const value = event.target.value;
+              setModelUrl(value);
+              setModelInput(value);
+              if (projectId) {
+                window.localStorage.setItem(`stage-model:${projectId}`, value);
+              }
+            }}
+            className="h-5 rounded border border-[#2a2a2a] bg-[#151515] px-1 text-[10px] text-neutral-300 outline-none"
+          >
+            {DEFAULT_MODELS.map((item) => (
+              <option key={item.url} value={item.url}>
+                {item.label}
+              </option>
+            ))}
+            {modelUrl && !DEFAULT_MODELS.some((item) => item.url === modelUrl) && (
+              <option value={modelUrl}>自定义模型</option>
+            )}
+          </select>
           <span className="text-neutral-500">口型 / 情绪 / 动作 由配音自动驱动</span>
         </div>
         <div className="flex items-center gap-3">
