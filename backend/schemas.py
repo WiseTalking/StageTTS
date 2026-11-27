@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 ProjectMode = Literal["video_dubbing", "virtual_stage"]
 EmotionType = Literal["neutral", "angry", "happy", "sad", "whisper"]
@@ -311,6 +311,17 @@ class Segment(BaseModel):
     target_lang: str = Field(default="zh", description="目标语种代码")
     emotion: EmotionType = Field(default="neutral", description="情绪标签")
     action: Optional[str] = Field(default=None, description="虚拟舞台触发动作标签")
+
+    @field_validator("action", mode="after")
+    @classmethod
+    def _normalise_stage_action(cls, value: Optional[str]) -> Optional[str]:
+        """Map Chinese/free-form labels onto the canonical action whitelist."""
+        if not value or not str(value).strip():
+            return None
+        from backend.services.avatar_actions import normalise_action
+
+        text = str(value).strip()
+        return normalise_action(text, None) or text
     keep_original: bool = Field(default=False, description="为 True 时保留原声不走 TTS 替换")
     speed_factor: float = Field(default=1.0, ge=0.5, le=2.0, description="温和变速系数（反思闭环后建议 <= 1.15）")
     tts_wav: Optional[str] = Field(default=None, description="合成后单句音频 URL")

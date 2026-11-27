@@ -61,6 +61,8 @@ interface ProjectState {
   selectedSegmentId: number | null;
   currentTime: number;
   isPlaying: boolean;
+  previewMode: "video" | "stage";
+  setPreviewMode: (mode: "video" | "stage") => void;
   isLoading: boolean;
   isSynthesizing: boolean;
   isDirty: boolean;
@@ -321,6 +323,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   selectedSegmentId: null,
   currentTime: 0,
   isPlaying: false,
+  previewMode: "video",
   isLoading: false,
   isSynthesizing: false,
   isDirty: false,
@@ -557,6 +560,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       };
     }),
 
+  setPreviewMode: (mode) => set({ previewMode: mode }),
   setCurrentTime: (time) =>
     set((state) => {
       const maxDuration = state.script?.media.duration ?? 30;

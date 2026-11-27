@@ -880,3 +880,51 @@ def render_project_video(project_id: str, req: RenderRequest) -> RenderResponse:
             output_dir=req.output_dir,
         ),
     )
+
+
+# ---------------------------------------------------------------------------
+# 虚拟舞台：动作目录与驱动时间轴
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/avatar/catalog")
+def get_avatar_catalog() -> dict:
+    """动作白名单 + Live2D 参数映射 + 情绪偏置，供前端渲染与提示使用。"""
+    from backend.services import avatar_actions
+
+    return avatar_actions.catalog()
+
+
+@app.get("/api/projects/{project_id}/avatar/cues")
+def get_avatar_cues(project_id: str, include_mouth: bool = True, mouth_fps: int = 25) -> dict:
+    """把脚本文本编译成舞台 cue：情绪、动作、参数轨道与口型包络。"""
+    from backend.services import avatar_actions
+
+    safe_id = _validate_project_id(project_id)
+    script = load_project_script(safe_id)
+    fps = max(10, min(60, int(mouth_fps)))
+
+    provider = None
+    if include_mouth:
+        def provider(seg):  # type: ignore[no-redef]
+            if not getattr(seg, "tts_wav", None):
+                return None
+            try:
+                path = config.resolve_media_path(seg.tts_wav)
+            except (OSError, ValueError):
+                return None
+            if not path.is_file():
+                return None
+            return avatar_actions.mouth_envelope_from_wav(path, fps=fps)
+
+    cues = avatar_actions.compile_cues(
+        segments=script.segments,
+        mouth_fps=fps,
+        mouth_provider=provider,
+    )
+    return {
+        "project_id": safe_id,
+        "fps": fps,
+        "duration": script.media.duration,
+        "cues": cues,
+    }

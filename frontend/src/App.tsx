@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { Inspector } from "./components/Inspector";
 import { TimelinePR } from "./components/TimelinePR";
 import { VideoPreview } from "./components/VideoPreview";
+import { VirtualStage } from "./components/stage/VirtualStage";
 import { LeftIconRail } from "./components/layout/LeftIconRail";
 import { ResizableSplit } from "./components/layout/ResizableSplit";
 import { TopMenuBar } from "./components/layout/TopMenuBar";
@@ -21,6 +22,7 @@ export const App: React.FC = () => {
   const setIsPlaying = useProjectStore((s) => s.setIsPlaying);
 
   const workspacePreset = useWorkflowStore((s) => s.workspacePreset);
+  const previewMode = useProjectStore((s) => s.previewMode);
 
   // 启动时仅探活后端与拉取项目列表，绝不自动载入样例
   useEffect(() => {
@@ -150,7 +152,7 @@ export const App: React.FC = () => {
                 minSize={45}
                 maxSize={78}
                 className="h-full"
-                first={<VideoPreview />}
+                first={previewMode === "stage" ? <VirtualStage /> : <VideoPreview />}
                 second={<Inspector />}
               />
             }

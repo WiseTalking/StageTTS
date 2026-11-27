@@ -64,6 +64,8 @@ export const TopMenuBar: React.FC = () => {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [actionToast, setActionToast] = useState<string | null>(null);
+  const previewMode = useProjectStore((s) => s.previewMode);
+  const setPreviewMode = useProjectStore((s) => s.setPreviewMode);
   const [isExporting, setIsExporting] = useState(false);
   const { data: gpuData } = useQuery({
     queryKey: ["gpu-status"],
@@ -237,6 +239,20 @@ export const TopMenuBar: React.FC = () => {
           );
         })}
       </nav>
+
+      <button
+        type="button"
+        onClick={() => setPreviewMode(previewMode === "stage" ? "video" : "stage")}
+        title={previewMode === "stage" ? "切换回视频预览" : "切换到虚拟舞台"}
+        className={`flex h-6 items-center gap-1.5 rounded-[4px] px-2.5 text-[12px] font-medium transition-colors ${
+          previewMode === "stage"
+            ? "bg-[#333333] text-[#FFFFFF]"
+            : "bg-[#1a1a1a] text-secondary hover:text-primary"
+        }`}
+      >
+        <Clapperboard className="h-3.5 w-3.5" strokeWidth={1.5} />
+        <span>虚拟舞台</span>
+      </button>
 
       <div className="flex items-center gap-1.5">
         {actionToast && (
