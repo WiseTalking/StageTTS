@@ -954,3 +954,55 @@ def list_avatar_models() -> dict:
                 }
             )
     return {"models": items, "root": str(root)}
+
+
+@app.get("/api/projects/{project_id}/characters/{speaker}/refs")
+def list_character_refs(project_id: str, speaker: str) -> dict:
+    """列出某角色所有参考音（含分档键），附带时长与语速指标。"""
+    safe_id = _validate_project_id(project_id)
+    script = load_project_script(safe_id)
+    character = script.characters.get(speaker)
+    if character is None:
+        raise FileNotFoundError("角色不存在")
+
+    items = []
+    for key, ref in sorted((character.emotion_refs or {}).items()):
+        if not getattr(ref, "wav", None):
+            continue
+        try:
+            path = config.resolve_media_path(ref.wav)
+        except (OSError, ValueError):
+            path = None
+        duration = None
+        exists = bool(path and path.is_file())
+        if exists:
+            try:
+                import soundfile as sf
+
+                duration = round(float(sf.info(str(path)).duration), 2)
+            except (OSError, RuntimeError):
+                duration = None
+        text = (ref.text or "").strip()
+        chars = len(text)
+        cps = round(chars / duration, 2) if duration and duration > 0.2 else None
+        items.append(
+            {
+                "key": key,
+                "wav": ref.wav,
+                "text": text,
+                "lang": ref.lang or "",
+                "duration": duration,
+                "chars": chars,
+                "cps": cps,
+                "exists": exists,
+                "url": ref.wav,
+            }
+        )
+    return {
+        "speaker": speaker,
+        "display_name": character.display_name,
+        "color": character.color,
+        "model_url": character.avatar.model_url if character.avatar else None,
+        "weighted": bool(character.gpt_weights or character.sovits_weights),
+        "refs": items,
+    }

@@ -552,6 +552,8 @@ function SpeakerEditor({
         </span>
       </label>
 
+      <ReferenceLibrary projectId={script.project_id} speaker={speaker} />
+
       <div className="flex items-center justify-between gap-1.5">
         <button
           className={`flex flex-1 items-center justify-center gap-1 ${button}`}
@@ -870,3 +872,123 @@ export function CharacterPanel({ script }: { script: ProjectScript }) {
     </fieldset>
   );
 }
+
+
+interface CharacterRefItem {
+  key: string;
+  wav: string;
+  text: string;
+  lang: string;
+  duration: number | null;
+  chars: number;
+  cps: number | null;
+  exists: boolean;
+}
+
+/** 角色音色库：列出该角色所有参考音（含分档），可直接试听与清理。 */
+const ReferenceLibrary: React.FC<{ projectId: string; speaker: string }> = ({ projectId, speaker }) => {
+  const [items, setItems] = useState<CharacterRefItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [playing, setPlaying] = useState("");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const updateCharacter = useProjectStore((s) => s.updateCharacter);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/projects/${projectId}/characters/${speaker}/refs`);
+      if (!response.ok) {
+        throw new Error(`读取失败（${response.status}）`);
+      }
+      const data = (await response.json()) as { refs: CharacterRefItem[] };
+      setItems(data.refs ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "读取参考音失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId, speaker]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const play = (item: CharacterRefItem) => {
+    if (!audioRef.current) {
+      audioRef.current = new Audio();
+    }
+    if (playing === item.key) {
+      audioRef.current.pause();
+      setPlaying("");
+      return;
+    }
+    audioRef.current.src = item.wav;
+    void audioRef.current.play().catch(() => setPlaying(""));
+    setPlaying(item.key);
+    audioRef.current.onended = () => setPlaying("");
+  };
+
+  const remove = (item: CharacterRefItem) => {
+    const character = useProjectStore.getState().script?.characters[speaker];
+    if (!character) {
+      return;
+    }
+    const next = { ...(character.emotion_refs ?? {}) };
+    delete next[item.key];
+    updateCharacter(speaker, { emotion_refs: next });
+    setItems((old) => old.filter((entry) => entry.key !== item.key));
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between">
+        <span className="text-neutral-500">音色库（{items.length}）</span>
+        <button type="button" className="text-[10px] text-neutral-400 hover:text-white" onClick={() => void load()}>
+          刷新
+        </button>
+      </div>
+      {loading && <div className="text-[10px] text-neutral-600">读取中…</div>}
+      {error && <div className="text-[10px] text-rose-400">{error}</div>}
+      {!loading && !items.length && !error && (
+        <div className="text-[10px] text-neutral-600">还没有参考音，用上方情绪栏上传或自动匹配。</div>
+      )}
+      <div className="max-h-44 space-y-1 overflow-y-auto pr-1">
+        {items.map((item) => (
+          <div
+            key={item.key}
+            className="flex items-center gap-1.5 rounded border border-white/10 bg-white/[0.03] px-1.5 py-1"
+          >
+            <span className="w-20 shrink-0 truncate font-mono text-[10px] text-neutral-300">{item.key}</span>
+            <span className="shrink-0 text-[10px] text-neutral-500">
+              {item.duration != null ? item.duration.toFixed(1) + "s" : "?"}
+              {item.cps != null ? " · " + item.cps.toFixed(1) + "cps" : ""}
+            </span>
+            <span
+              className={"min-w-0 flex-1 truncate text-[10px] " + (item.exists ? "text-neutral-400" : "text-rose-400")}
+              title={item.text}
+            >
+              {item.exists ? item.text || "（无文本）" : "文件缺失"}
+            </span>
+            <button
+              type="button"
+              disabled={!item.exists}
+              onClick={() => play(item)}
+              className="shrink-0 rounded bg-[#2a2a2a] px-1.5 text-[10px] text-neutral-200 hover:bg-[#343434] disabled:opacity-40"
+            >
+              {playing === item.key ? "停" : "播放"}
+            </button>
+            <button
+              type="button"
+              onClick={() => remove(item)}
+              className="shrink-0 rounded bg-[#2a1f1f] px-1.5 text-[10px] text-rose-300 hover:bg-[#3a2626]"
+            >
+              删
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
