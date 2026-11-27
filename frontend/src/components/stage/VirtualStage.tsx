@@ -257,8 +257,8 @@ export const VirtualStage: React.FC = () => {
   const forceActionRef = useRef<typeof forceAction>(null);
   const [motionsOff, setMotionsOff] = useState(false);
   const [liveInfo, setLiveInfo] = useState("");
-  const [zoom, setZoom] = useState(1);
-  const zoomRef = useRef(1);
+  const [zoom, setZoom] = useState(1.15);
+  const zoomRef = useRef(1.15);
   const lastCueKeyRef = useRef<string>("");
   const expressionRef = useRef<string[]>([]);
   const motionGroupRef = useRef<string[]>([]);
@@ -560,9 +560,9 @@ export const VirtualStage: React.FC = () => {
         const fit = () => {
           const width = app.renderer.width / (app.renderer.resolution || 1);
           const height = app.renderer.height / (app.renderer.resolution || 1);
-          const scale = Math.min(width / model.width, height / model.height) * zoomRef.current * 0.95;
+          const scale = Math.min(width / model.width, height / model.height) * zoomRef.current;
           model.scale.set(scale);
-          model.position.set(width / 2, height / 2 + height * 0.16);
+          model.position.set(width / 2, height / 2 + height * 0.06);
         };
         fit();
         app.stage.addChild(model);
@@ -914,7 +914,7 @@ export const VirtualStage: React.FC = () => {
           <input
             type="range"
             min={0.6}
-            max={2}
+            max={3}
             step={0.1}
             value={zoom}
             onChange={(event) => setZoom(Number(event.target.value))}
