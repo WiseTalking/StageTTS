@@ -300,6 +300,51 @@ def _build_tts_launch_spec(
     return cmd, config.GPT_SOVITS_ROOT, cfg_dir
 
 
+def _reclaim_duplicate_backends(port: int) -> list[int]:
+    """Kill stale ``uvicorn backend.main:app`` processes that are not serving.
+
+    Repeated restarts can leave a backend that failed to bind its port but never
+    exited; those hold VRAM/import caches and confuse log inspection.
+    """
+    import os as _os
+    import subprocess as _subprocess
+
+    if _os.name != "nt":
+        return []
+    script = (
+        "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
+        "ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.CommandLine }"
+    )
+    try:
+        probe = _subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, text=True, errors="replace", timeout=30,
+        )
+    except (OSError, _subprocess.SubprocessError):
+        return []
+
+    me = _os.getpid()
+    killed: list[int] = []
+    for line in (probe.stdout or "").splitlines():
+        pid_text, sep, cmdline = line.partition("|")
+        if not sep or not pid_text.strip().isdigit():
+            continue
+        pid = int(pid_text.strip())
+        if pid == me or "uvicorn" not in cmdline or "backend.main:app" not in cmdline:
+            continue
+        if f"--port {port}" not in cmdline and f"--port={port}" not in cmdline:
+            continue
+        try:
+            _subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                capture_output=True, text=True, timeout=15,
+            )
+            killed.append(pid)
+        except (OSError, _subprocess.SubprocessError):
+            continue
+    return killed
+
+
 def _port_in_use(port: int) -> bool:
     import socket
 

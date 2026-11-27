@@ -135,6 +135,19 @@ app = FastAPI(
     lifespan=_app_lifespan,
 )
 
+
+def _cleanup_stale_backends(port: int = 8000) -> None:
+    """启动时清理未在监听的历史后端进程，避免重复堆积。"""
+    try:
+        from backend.services.task_runner import _reclaim_duplicate_backends
+
+        killed = _reclaim_duplicate_backends(port)
+        if killed:
+            print(f"[startup] reclaimed duplicate backend processes: {killed}")
+    except Exception:
+        pass
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.ALLOWED_ORIGINS,
