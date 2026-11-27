@@ -447,6 +447,17 @@ export const VirtualStage: React.FC = () => {
             model.width,
           )}×${Math.round(model.height)}`,
         );
+        // Mark 等模型参数很少（42 个），没有头部/表情绑定，自动换到参数完整的样例
+        const richModel = DEFAULT_MODELS[0].url;
+        if (params.length > 0 && params.length < 60 && modelUrl !== richModel) {
+          if (projectId) {
+            window.localStorage.setItem(`stage-model:${projectId}`, richModel);
+          }
+          setModelInput(richModel);
+          setModelError(`当前模型只有 ${params.length} 个参数，缺少头部/表情绑定，已自动切换到 Haru`);
+          setModelUrl(richModel);
+          return;
+        }
       } catch (err) {
         setModelLoaded(false);
         setStageStatus("加载失败");
