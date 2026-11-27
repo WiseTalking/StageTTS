@@ -230,6 +230,13 @@ def _prepare_gpu_for_parse() -> None:
         except OSError:
             pass
         else:
+            # 端口被占但可能只是上次后端重启遗留的我们自己的 worker：先尝试回收
+            if _reclaim_orphan_tts_on_port(host, port):
+                try:
+                    with socket.create_connection((host, port), timeout=0.5):
+                        pass
+                except OSError:
+                    continue
             raise GpuBusyError(
                 f"本机 TTS 端口 {port} 仍在监听，可能占用同一张显卡。"
                 "请停止手动启动的服务后重试，或将对应 API URL 指向另一台机器。"
@@ -293,6 +300,60 @@ def _build_tts_launch_spec(
     return cmd, config.GPT_SOVITS_ROOT, cfg_dir
 
 
+def _port_in_use(port: int) -> bool:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.4)
+        return probe.connect_ex(("127.0.0.1", int(port))) == 0
+
+
+def _reclaim_orphan_tts_on_port(host: str, port: int) -> bool:
+    """Kill a leftover instance of our own TTS worker still bound to the port.
+
+    Only processes whose command line references our own worker script are
+    touched, so a genuine external service is never killed.
+    """
+    if os.name != "nt":
+        return False
+    script = (
+        "$ids = (Get-NetTCPConnection -State Listen -LocalPort " + str(int(port)) + " -ErrorAction SilentlyContinue "
+        "| Select-Object -ExpandProperty OwningProcess -Unique);"
+        "foreach ($id in $ids) {"
+        " $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $id) -ErrorAction SilentlyContinue;"
+        " if ($p) { Write-Output ('{0}|{1}' -f $p.ProcessId, $p.CommandLine) } }"
+    )
+    try:
+        probe = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, text=True, timeout=25,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    markers = ("cosyvoice3_server.py", "api_v2.py")
+    roots = [str(root) for root in (config.COSYVOICE3_ROOT, config.GPT_SOVITS_ROOT) if root]
+    reclaimed = False
+    for line in (probe.stdout or "").splitlines():
+        pid_text, sep, cmdline = line.partition("|")
+        if not sep or not pid_text.strip().isdigit():
+            continue
+        if not any(marker in cmdline for marker in markers):
+            continue
+        if roots and not any(root in cmdline for root in roots):
+            continue
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", pid_text.strip(), "/T", "/F"],
+                capture_output=True, text=True, timeout=15,
+            )
+            reclaimed = True
+        except (OSError, subprocess.SubprocessError):
+            continue
+    if reclaimed:
+        print(f"[tts] reclaimed orphan worker holding port {port}")
+    return reclaimed
+
+
 def ensure_tts_running(engine: str | None = None) -> None:
     """按需启动当前所选 TTS 推理服务并等待就绪；若已在线则直接复用。"""
     global _tts_proc, _active_tts_engine, _tts_log_fp, _tts_config_dir
@@ -324,6 +385,10 @@ def ensure_tts_running(engine: str | None = None) -> None:
         return
     cmd, cwd_path, cfg_dir = spec
     label = "CosyVoice 3" if selected == "cosyvoice3" else "GPT-SoVITS"
+
+    if _port_in_use(port) and not _probe_tts_ready(timeout=30.0, api_url=target_url):
+        # 端口被占但服务不响应：很可能是上次后端重启遗留的我们自己的进程
+        _reclaim_orphan_tts_on_port(host, port)
 
     with _tts_proc_lock:
         if _probe_tts_ready(timeout=1.0, api_url=target_url):

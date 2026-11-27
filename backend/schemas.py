@@ -69,7 +69,7 @@ class CharacterConfig(BaseModel):
     color: str = Field(default="#3b82f6", description="时间轴轨道色块 Hex 颜色")
     gpt_weights: Optional[str] = Field(default=None, description="GPT-SoVITS GPT 模型路径，留空走零样本兜底")
     sovits_weights: Optional[str] = Field(default=None, description="GPT-SoVITS SoVITS 模型路径，留空走零样本兜底")
-    emotion_refs: Dict[EmotionType, EmotionRef] = Field(
+    emotion_refs: Dict[str, EmotionRef] = Field(
         default_factory=dict,
         json_schema_extra={"default": {}},
         description="按情绪标签映射的参考音频字典",
@@ -380,8 +380,14 @@ class ProjectScript(BaseModel):
                 if not set(getattr(segment, name)) <= ids:
                     raise ValueError(f"Segment {segment.id}: dangling {name}")
         for unit in [*self.evidence.translation_units, *self.evidence.performance_units]:
-            if not set(unit.segment_ids) <= segment_ids:
-                raise ValueError("Evidence links to a missing segment")
+            dangling = [sid for sid in unit.segment_ids if sid not in segment_ids]
+            if dangling:
+                # 旧证据可能指向已被拆分/合并的片段：剪掉悬空引用而不是拒绝整个保存
+                pruned = [sid for sid in unit.segment_ids if sid in segment_ids]
+                try:
+                    unit.segment_ids = pruned
+                except (TypeError, ValueError):
+                    pass
         return self
 
 
@@ -671,7 +677,7 @@ class VoicePreset(BaseModel):
     speaking_style: str = ""
     gpt_weights: Optional[str] = None
     sovits_weights: Optional[str] = None
-    emotion_refs: Dict[EmotionType, EmotionRef] = Field(
+    emotion_refs: Dict[str, EmotionRef] = Field(
         default_factory=dict, json_schema_extra={"default": {}},
     )
     created_at: str
@@ -684,7 +690,7 @@ class VoicePresetCreateRequest(BaseModel):
     speaking_style: str = ""
     gpt_weights: Optional[str] = None
     sovits_weights: Optional[str] = None
-    emotion_refs: Dict[EmotionType, EmotionRef] = Field(
+    emotion_refs: Dict[str, EmotionRef] = Field(
         default_factory=dict, json_schema_extra={"default": {}},
     )
 

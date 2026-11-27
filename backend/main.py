@@ -159,6 +159,21 @@ def _err_detail(exc: Exception) -> str:
     return str(exc)
 
 
+@app.middleware("http")
+async def _capture_validation_body(request, call_next):
+    """Dump rejected payloads so UI 422s can be reproduced exactly."""
+    raw = await request.body()
+    response = await call_next(request)
+    if response.status_code == 422:
+        try:
+            from pathlib import Path as _Path
+
+            _Path(r"D:\\work\\422_dump.json").write_text(raw.decode("utf-8", "replace"), encoding="utf-8")
+        except OSError:
+            pass
+    return response
+
+
 @app.exception_handler(GpuBusyError)
 def _gpu_busy_handler(_: Request, exc: GpuBusyError) -> JSONResponse:
     return JSONResponse(status_code=409, content={"detail": _err_detail(exc)})

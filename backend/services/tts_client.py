@@ -517,7 +517,28 @@ def synthesize_segments_grouped(
                 if key not in resolved_refs:
                     resolved_refs[key] = _resolve_ref_for_segment(script, character, seg)
                 if resolved_refs[key] is None:
-                    raise ValueError(reference_unavailable_reason(script, speaker))
+                    # 没有可用参考音：直接用原声，不阻塞整批合成
+                    seg.keep_original = True
+                    seg.status = "ready"
+                    seg.tts_wav = None
+                    seg.actual_duration = round(max(0.05, seg.end - seg.start), 3)
+                    errors.append(f"片段 #{seg.id} 无可用参考音，已改用原声")
+                    continue
+                _ref_obj, _ref_path = resolved_refs[key]
+                try:
+                    import wave as _wave
+
+                    with _wave.open(str(_ref_path), "rb") as _stream:
+                        _ref_duration = _stream.getnframes() / float(_stream.getframerate() or 1)
+                except Exception:
+                    _ref_duration = 0.0
+                if _ref_duration < 0.5:
+                    seg.keep_original = True
+                    seg.status = "ready"
+                    seg.tts_wav = None
+                    seg.actual_duration = round(max(0.05, seg.end - seg.start), 3)
+                    errors.append(f"片段 #{seg.id} 参考音过短，已改用原声")
+                    continue
             except Exception as exc:
                 seg.status = "error"
                 errors.append(f"片段 #{seg.id} 合成前检查失败：{exc}")
@@ -658,6 +679,13 @@ def synthesize_segments_grouped(
                                     aux_ref_paths=aux_paths,
                                 )
                         finished_wav = apply_gentle_tempo(raw_wav, seg.speed_factor, tmp_dir)
+                        try:
+                            from backend.services.timbre_eq import match_tilt
+
+                            _vocals = _resolve_project_vocals(script) if "_resolve_project_vocals" in globals() else None
+                            match_tilt(finished_wav, _vocals, seg.start, seg.end)
+                        except Exception:
+                            pass
                         actual_duration = measure_wav_duration(finished_wav)
                         if actual_duration <= 0:
                             raise RuntimeError("合成音频没有有效时长")

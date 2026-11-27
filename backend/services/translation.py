@@ -385,31 +385,34 @@ def _term_in_text(text: str, term: str) -> bool:
     return term in text
 
 
-def _fidelity_issues(
-    seg: Segment,
-    text: str,
-    glossary: dict[str, str] | None = None,
-    *,
-    include_length: bool = True,
-) -> list[str]:
-    """Flag fidelity problems; length is a soft heuristic and can be disabled after repair."""
+def _hard_fidelity_issues(seg: Segment, text: str, *, include_length: bool = True) -> list[str]:
+    """Problems that genuinely break the line (only length today)."""
     source = seg.orig_text.strip()
     candidate = text.strip()
     issues: list[str] = []
     if include_length and len(source) >= 12 and len(candidate) <= max(2, int(len(source) * 0.25)):
         issues.append("译文过短，疑似摘要或名词短语")
+    return issues
 
+
+def _soft_fidelity_issues(
+    seg: Segment,
+    text: str,
+    glossary: dict[str, str] | None = None,
+) -> list[str]:
+    """Glossary / number / acronym mismatches: warn, never reject."""
+    source = seg.orig_text.strip()
+    candidate = text.strip()
+    issues: list[str] = []
     glossary = glossary or {}
     for term, target in glossary.items():
         if not isinstance(term, str) or not isinstance(target, str) or not term.strip() or not target.strip():
             continue
         if _term_in_text(source, term) and not _term_in_text(candidate, target):
             issues.append(f"术语“{term}”未使用固定译法“{target}”")
-
     for number in re.findall(r"\d+(?:[.,]\d+)*", source):
         if number not in candidate:
             issues.append(f"数字“{number}”未保留")
-
     for acronym in re.findall(r"\b[A-Z]{2,}(?:[-/][A-Z]{2,})*\b", source):
         if _term_in_text(candidate, acronym):
             continue
@@ -420,6 +423,83 @@ def _fidelity_issues(
             continue
         issues.append(f"缩写“{acronym}”未保留或未按术语表改写")
     return issues
+
+
+def _fidelity_issues(
+    seg: Segment,
+    text: str,
+    glossary: dict[str, str] | None = None,
+    *,
+    include_length: bool = True,
+) -> list[str]:
+    """Full fidelity report: hard problems, then soft warnings."""
+    return _hard_fidelity_issues(seg, text, include_length=include_length) + \
+        _soft_fidelity_issues(seg, text, glossary)
+
+
+def source_language_residue(text: str, source_lang: str | None) -> float:
+    """Fraction of characters that still belong to the source script."""
+    candidate = text or ""
+    if not candidate:
+        return 0.0
+    lang = (source_lang or "").lower()
+    if lang == "ja":
+        pattern = r"[\u3040-\u30ff]"
+    elif lang == "ko":
+        pattern = r"[\uac00-\ud7af]"
+    else:
+        return 0.0
+    return len(re.findall(pattern, candidate)) / max(len(candidate), 1)
+
+
+def repair_untranslated(
+    script: ProjectScript,
+    client: OpenAI,
+    log: Callable[[str], None] | None = None,
+    errors: list[str] | None = None,
+) -> list[int]:
+    """Translate segments the batch pass skipped (echo / empty / source residue)."""
+    source_lang = (script.source_lang or "").lower()
+    suspects: list[Segment] = []
+    for seg in script.segments:
+        if seg.keep_original:
+            continue
+        origin = (seg.orig_text or "").strip()
+        target = (seg.target_text or "").strip()
+        if not origin:
+            continue
+        if not target or target == origin or source_language_residue(target, source_lang) > 0.1:
+            suspects.append(seg)
+
+    fixed: list[int] = []
+    for seg in suspects:
+        payload = {
+            "source_lang": script.source_lang,
+            "target_lang": seg.target_lang or "zh",
+            "source_text": seg.orig_text,
+        }
+        text = ""
+        try:
+            result = complete_json_object(
+                client,
+                "把 source_text 翻译成简体中文口语，保留人名与语气；输出中禁止出现任何假名。"
+                '只输出 JSON：{"text":"译文"}',
+                payload,
+                temperature=0.2,
+            )
+            text = str(result.get("text") or "").strip()
+        except (OpenAIError, ValueError, IndexError, json.JSONDecodeError) as exc:
+            _batch_error(errors, f"片段 #{seg.id} 补译失败：{exc}")
+        if not text or source_language_residue(text, source_lang) > 0.1:
+            _batch_error(errors, f"片段 #{seg.id} 补译结果仍无效，保留原状")
+            continue
+        seg.target_text = text
+        seg.status = "pending"
+        seg.invalidate_audio()
+        fixed.append(seg.id)
+        if log:
+            log(f"片段 #{seg.id} 已补译")
+    return fixed
 
 
 def _is_suspicious(seg: Segment, text: str, glossary: dict[str, str] | None = None) -> bool:
@@ -956,7 +1036,7 @@ def translate_script(
 
             seg = next(segment for segment in batch if segment.id == seg_id)
             complete, omitted = _self_check_flags(entry)
-            if not complete or omitted or _is_suspicious(seg, text, script.glossary):
+            if not complete or omitted or _hard_fidelity_issues(seg, text):
                 suspicious.append((seg, entry))
                 continue
             if _apply_translation(seg, text, entry):
@@ -972,7 +1052,7 @@ def translate_script(
             for seg, entry in suspicious:
                 repair_entry = repaired.get(seg.id)
                 text = repair_entry.get("target_text") if repair_entry else None
-                issues = _fidelity_issues(seg, text or "", script.glossary, include_length=False)
+                issues = _hard_fidelity_issues(seg, text or "", include_length=False)
                 reasons = "、".join(issues) if text else "未返回修复结果"
                 hard_issues = [issue for issue in issues if not issue.startswith("译文过短")]
                 self_ok, self_note = _self_check_flags(repair_entry or {}, require=bool(repair_entry))
@@ -999,4 +1079,10 @@ def translate_script(
         qa_candidates = [seg for seg in segments if seg.id in completed_ids and not seg.keep_original]
         _director_pre_qa(active_director, context, qa_candidates, log=log)
 
+    try:
+        repaired = repair_untranslated(script, client, log, errors)
+        if repaired and log:
+            log(f"补译完成：{len(repaired)} 段（{', '.join(map(str, repaired))}）")
+    except Exception:
+        pass
     return sorted(set(translated))
