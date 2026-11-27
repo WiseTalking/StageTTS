@@ -1,6 +1,7 @@
+import * as PIXI from "pixi.js";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchAvatarCues, type AvatarCuesResponse } from "../../services/avatarApi";
+import { fetchAvatarCatalog, fetchAvatarCues, type AvatarCuesResponse } from "../../services/avatarApi";
 import { useProjectStore } from "../../store/useProjectStore";
 import type { AvatarActionCue } from "../../types/stage";
 
@@ -10,7 +11,7 @@ declare global {
   }
 }
 
-const LIVE2D_SCRIPTS = ["/live2d/live2dcubismcore.min.js", "/live2d/cubism4.min.js"];
+const CORE_SCRIPT = "/live2d/live2dcubismcore.min.js";
 
 const DEFAULT_MODELS = [
   { label: "Haru（官方样例）", url: "/assets/models/Haru/Haru.model3.json" },
@@ -19,35 +20,50 @@ const DEFAULT_MODELS = [
   { label: "Natori（官方样例·男）", url: "/assets/models/Natori/Natori.model3.json" },
   { label: "Rice（官方样例）", url: "/assets/models/Rice/Rice.model3.json" },
 ];
-let live2dLoader: Promise<boolean> | null = null;
+
+let coreScriptLoader: Promise<boolean> | null = null;
+let live2dModuleLoader: Promise<typeof import("pixi-live2d-display-lipsyncpatch/cubism4") | null> | null = null;
+
+/** Cubism Core 只能通过 <script> 注入（它是原生 WASM 胶水），插件本体走 npm 入口。 */
+function loadCoreScript(): Promise<boolean> {
+  if (coreScriptLoader) {
+    return coreScriptLoader;
+  }
+  coreScriptLoader = new Promise<boolean>((resolve) => {
+    if ((window as unknown as { Live2DCubismCore?: unknown }).Live2DCubismCore) {
+      resolve(true);
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = CORE_SCRIPT;
+    script.async = false;
+    script.onload = () => resolve(Boolean((window as unknown as { Live2DCubismCore?: unknown }).Live2DCubismCore));
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+  return coreScriptLoader;
+}
+
+async function loadLive2DModule() {
+  if (!live2dModuleLoader) {
+    live2dModuleLoader = (async () => {
+      const coreReady = await loadCoreScript();
+      if (!coreReady) {
+        return null;
+      }
+      try {
+        return await import("pixi-live2d-display-lipsyncpatch/cubism4");
+      } catch (err) {
+        console.error("[stage] live2d module import failed", err);
+        return null;
+      }
+    })();
+  }
+  return live2dModuleLoader;
+}
 
 function loadLive2DRuntime(): Promise<boolean> {
-  if (live2dLoader) {
-    return live2dLoader;
-  }
-  live2dLoader = new Promise<boolean>((resolve) => {
-    let index = 0;
-    const next = () => {
-      if (index >= LIVE2D_SCRIPTS.length) {
-        resolve(Boolean(window.PIXI?.live2d?.Live2DModel));
-        return;
-      }
-      const script = document.createElement("script");
-      script.src = LIVE2D_SCRIPTS[index];
-      script.async = false;
-      script.onload = () => {
-        index += 1;
-        next();
-      };
-      script.onerror = () => {
-        index += 1;
-        next();
-      };
-      document.head.appendChild(script);
-    };
-    next();
-  });
-  return live2dLoader;
+  return loadLive2DModule().then((module) => Boolean(module?.Live2DModel));
 }
 
 const EMOTION_LABEL: Record<string, string> = {
@@ -131,6 +147,13 @@ export const VirtualStage: React.FC = () => {
   const [modelUrl, setModelUrl] = useState<string>("");
   const [modelInput, setModelInput] = useState("");
   const [modelError, setModelError] = useState<string | null>(null);
+  const [modelLoaded, setModelLoaded] = useState(false);
+  const [stageStatus, setStageStatus] = useState("初始化");
+  const [debugInfo, setDebugInfo] = useState<string>("");
+  const [catalog, setCatalog] = useState<Record<string, { params: Record<string, Array<[number, number]>>; duration: number }>>({});
+  const [forceAction, setForceAction] = useState<{ params: Record<string, Array<[number, number]>>; startedAt: number; duration: number } | null>(null);
+  const forceActionRef = useRef<typeof forceAction>(null);
+  forceActionRef.current = forceAction;
 
   const projectId = script?.project_id ?? null;
   const audioUrl = script?.media.output_video ?? null;
@@ -183,18 +206,52 @@ export const VirtualStage: React.FC = () => {
   }, [script, cue]);
 
   useEffect(() => {
-    if (configuredModel) {
-      setModelUrl(configuredModel);
-      setModelInput(configuredModel);
-      return;
-    }
-    const saved = projectId ? window.localStorage.getItem(`stage-model:${projectId}`) : null;
-    setModelUrl(saved ?? "");
-    setModelInput(saved ?? "");
+    let cancelled = false;
+    const resolve = async () => {
+      const saved = projectId ? window.localStorage.getItem(`stage-model:${projectId}`) : null;
+      const candidates = [configuredModel, saved, DEFAULT_MODELS[0].url].filter(
+        (value): value is string => Boolean(value),
+      );
+      for (const candidate of candidates) {
+        try {
+          const response = await fetch(candidate, { method: "HEAD" });
+          if (response.ok) {
+            if (!cancelled) {
+              setModelUrl(candidate);
+              setModelInput(candidate);
+            }
+            return;
+          }
+        } catch {
+          /* 试下一个候选 */
+        }
+      }
+      if (!cancelled) {
+        setModelUrl(candidates[0] ?? "");
+        setModelInput(candidates[0] ?? "");
+        setModelError("配置的模型地址不可访问，已尝试回退到内置模型");
+      }
+    };
+    void resolve();
+    return () => {
+      cancelled = true;
+    };
   }, [configuredModel, projectId]);
 
   useEffect(() => {
     void loadLive2DRuntime().then((ok) => setRuntimeReady(ok));
+  }, []);
+
+  useEffect(() => {
+    fetchAvatarCatalog()
+      .then((data) => {
+        const map: Record<string, { params: Record<string, Array<[number, number]>>; duration: number }> = {};
+        for (const action of data.actions) {
+          map[action.id] = { params: action.params, duration: action.duration };
+        }
+        setCatalog(map);
+      })
+      .catch(() => undefined);
   }, []);
 
   // 音频与播放状态同步
@@ -224,40 +281,65 @@ export const VirtualStage: React.FC = () => {
     }
   }, [currentTime]);
 
-  const applyLive2D = useCallback(
-    (frame: AvatarActionCue | null, mouthValue: number) => {
-      const model = modelRef.current;
-      const core = model?.internalModel?.coreModel;
-      if (!core) {
-        return;
-      }
-      if (frame) {
-        for (const [name, value] of Object.entries(frame.params)) {
-          try {
-            core.setParameterValueById(name, value, 1);
-          } catch {
-            /* 模型没有该参数时忽略 */
-          }
+  const cueRef = useRef<AvatarActionCue | null>(null);
+  const mouthRef = useRef(0);
+  const timeRef = useRef(0);
+
+  cueRef.current = cue;
+  mouthRef.current = mouth;
+  timeRef.current = currentTime;
+
+  const applyLive2D = useCallback(() => {
+    const model = modelRef.current;
+    const core = model?.internalModel?.coreModel;
+    if (!core) {
+      return;
+    }
+    const forced = forceActionRef.current;
+    const forcedActive = Boolean(forced && performance.now() - forced.startedAt < forced.duration * 1000);
+    if (forced && forcedActive) {
+      const progress = Math.min(1, (performance.now() - forced.startedAt) / (forced.duration * 1000));
+      for (const [name, track] of Object.entries(forced.params)) {
+        try {
+          core.setParameterValueById(name, lerpTrack(track, progress), 1);
+        } catch {
+          /* 忽略未知参数 */
         }
-        const progress = frame.action_duration
-          ? Math.min(1, Math.max(0, (currentTime - frame.start) / frame.action_duration))
-          : 1;
-        for (const [name, track] of Object.entries(frame.action_params)) {
-          try {
-            core.setParameterValueById(name, lerpTrack(track, progress), 1);
-          } catch {
-            /* 忽略未知参数 */
-          }
+      }
+    }
+    const frame = forcedActive ? null : cueRef.current;
+    const mouthValue = mouthRef.current;
+    const time = timeRef.current;
+    if (frame) {
+      for (const [name, value] of Object.entries(frame.params)) {
+        try {
+          core.setParameterValueById(name, value, 1);
+        } catch {
+          /* 模型没有该参数时忽略 */
         }
       }
-      try {
-        core.setParameterValueById("ParamMouthOpenY", mouthValue, 1);
-      } catch {
-        /* 无此参数 */
+      const progress = frame.action_duration
+        ? Math.min(1, Math.max(0, (time - frame.start) / frame.action_duration))
+        : 1;
+      for (const [name, track] of Object.entries(frame.action_params)) {
+        try {
+          core.setParameterValueById(name, lerpTrack(track, progress), 1);
+        } catch {
+          /* 忽略未知参数 */
+        }
       }
-    },
-    [currentTime],
-  );
+    }
+    try {
+      core.setParameterValueById("ParamMouthOpenY", mouthValue, 1);
+    } catch {
+      /* 无此参数 */
+    }
+    try {
+      core.setParameterValueById("ParamMouthForm", 0.2 + mouthValue * 0.4, 1);
+    } catch {
+      /* 无此参数 */
+    }
+  }, []);
 
   // 加载 Live2D 模型
   useEffect(() => {
@@ -271,9 +353,10 @@ export const VirtualStage: React.FC = () => {
         return;
       }
       try {
-        const PIXI = window.PIXI;
-        if (!PIXI) {
-          setModelError("PIXI 运行时未就绪");
+        setStageStatus("加载运行时");
+        const live2dModule = await loadLive2DModule();
+        if (!live2dModule?.Live2DModel) {
+          setModelError("Live2D 运行时未就绪（模块加载失败，检查 /live2d/live2dcubismcore.min.js 与依赖）");
           return;
         }
         if (!pixiRef.current) {
@@ -281,35 +364,83 @@ export const VirtualStage: React.FC = () => {
             backgroundAlpha: 0,
             resizeTo: host,
             antialias: true,
+            autoDensity: true,
+            resolution: Math.min(2, window.devicePixelRatio || 1),
           });
           host.appendChild(app.view as HTMLCanvasElement);
           pixiRef.current = app;
         }
         const app = pixiRef.current;
         if (modelRef.current) {
-          app.stage.removeChild(modelRef.current);
-          modelRef.current.destroy();
+          const previous = modelRef.current;
+          const handler = (previous as unknown as { __stageHandler?: () => void }).__stageHandler;
+          const internalPrevious = previous.internalModel as unknown as
+            | { off?: (event: string, cb: () => void) => void }
+            | undefined;
+          if (handler && internalPrevious && typeof internalPrevious.off === "function") {
+            internalPrevious.off("beforeModelUpdate", handler);
+          }
+          app.stage.removeChild(previous);
+          previous.destroy();
           modelRef.current = null;
         }
-        const Live2DModel = PIXI.live2d.Live2DModel;
-        const model = await Live2DModel.from(modelUrl);
+        setStageStatus("加载模型");
+        const Live2DModel = live2dModule.Live2DModel;
+        const model = await Live2DModel.from(modelUrl, { autoInteract: false });
         if (disposed) {
           model.destroy();
           return;
         }
         model.anchor.set(0.5, 0.5);
         const fit = () => {
-          const width = app.renderer.width;
-          const height = app.renderer.height;
-          const scale = Math.min(width / model.width, height / model.height) * 1.6;
+          const width = app.renderer.width / (app.renderer.resolution || 1);
+          const height = app.renderer.height / (app.renderer.resolution || 1);
+          const scale = Math.min(width / model.width, height / model.height) * 1.35;
           model.scale.set(scale);
-          model.position.set(width / 2, height / 2 + height * 0.18);
+          model.position.set(width / 2, height / 2 + height * 0.16);
         };
         fit();
         app.stage.addChild(model);
+        (model as unknown as { autoUpdate: boolean }).autoUpdate = false;
         modelRef.current = model;
+        // 停用模型自带动作，否则它每帧覆盖头部/眼睛参数，表现层只能看到口型
+        try {
+          const manager = (model.internalModel as unknown as {
+            motionManager?: { stopAllMotions?: () => void; groups?: Record<string, unknown> };
+          }).motionManager;
+          manager?.stopAllMotions?.();
+          if (manager?.groups) {
+            for (const key of Object.keys(manager.groups)) {
+              delete manager.groups[key];
+            }
+          }
+        } catch {
+          /* 忽略：没有动作系统也能靠参数驱动 */
+        }
+        // 参数必须在模型每次 update 之前写入，否则会被动作/物理覆盖
+        const internal = model.internalModel as unknown as
+          | { on?: (event: string, cb: () => void) => void; off?: (event: string, cb: () => void) => void }
+          | undefined;
+        if (internal && typeof internal.on === "function") {
+          const handler = () => applyLive2D();
+          internal.on("beforeModelUpdate", handler);
+          (model as unknown as { __stageHandler?: () => void }).__stageHandler = handler;
+        }
+        setModelLoaded(true);
+        setStageStatus("已加载");
         setModelError(null);
+        const core = model.internalModel?.coreModel as
+          | { _parameterIds?: string[]; getParameterCount?: () => number }
+          | undefined;
+        const params: string[] = core?._parameterIds ? Array.from(core._parameterIds) : [];
+        setDebugInfo(
+          `参数 ${params.length} 个｜口型 ${params.includes("ParamMouthOpenY") ? "有" : "缺"}｜尺寸 ${Math.round(
+            model.width,
+          )}×${Math.round(model.height)}`,
+        );
       } catch (err) {
+        setModelLoaded(false);
+        setStageStatus("加载失败");
         setModelError(err instanceof Error ? err.message : "模型加载失败");
       }
     };
@@ -322,13 +453,25 @@ export const VirtualStage: React.FC = () => {
   // 每帧驱动参数
   useEffect(() => {
     let raf = 0;
-    const tick = () => {
-      applyLive2D(cue, mouth);
+    let last = performance.now();
+    const tick = (now: number) => {
+      // pixi 的 update 期望毫秒；传秒会让动作慢 1000 倍，看起来完全静止
+      const deltaMs = Math.min(100, Math.max(0, now - last));
+      last = now;
+      applyLive2D();
+      const model = modelRef.current;
+      if (model && typeof model.update === "function") {
+        try {
+          model.update(deltaMs);
+        } catch {
+          /* 单帧更新失败不应中断循环 */
+        }
+      }
       raf = window.requestAnimationFrame(tick);
     };
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
-  }, [applyLive2D, cue, mouth]);
+  }, [applyLive2D]);
 
   const commitModel = () => {
     const value = modelInput.trim();
@@ -378,7 +521,8 @@ export const VirtualStage: React.FC = () => {
               <option value={modelUrl}>自定义模型</option>
             )}
           </select>
-          <span className="text-neutral-500">口型 / 情绪 / 动作 由配音自动驱动</span>
+          <span className="text-neutral-500">状态：{stageStatus}</span>
+          {debugInfo && <span className="text-neutral-600">{debugInfo}</span>}
         </div>
         <div className="flex items-center gap-3">
           <span>情绪：{emotionLabel}</span>
@@ -390,7 +534,7 @@ export const VirtualStage: React.FC = () => {
       <div className="relative flex-1 overflow-hidden">
         <div ref={canvasRef} className="absolute inset-0" />
 
-        {!modelUrl && (
+        {!modelLoaded && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
             <div
               className="relative flex h-40 w-40 items-center justify-center rounded-full border border-white/10"
@@ -414,15 +558,20 @@ export const VirtualStage: React.FC = () => {
               </div>
             </div>
             <div className="text-[12px] text-neutral-300">{speakerName || "等待台词"}</div>
-            <div className="max-w-md text-[11px] leading-relaxed text-neutral-500">
-              尚未配置 Live2D 模型。把模型放到 <code className="text-neutral-400">assets/models/&lt;名称&gt;/</code>
-              （包含 <code className="text-neutral-400">.model3.json</code>），然后在下方填入 URL。
+            <div className="max-w-md text-[11px] leading-relaxed text-neutral-400">
+              {!runtimeReady
+                ? "正在加载 Live2D 运行时（Cubism Core + pixi 插件）…"
+                : modelError
+                  ? `模型加载失败：${modelError}`
+                  : modelUrl
+                    ? `正在加载模型：${modelUrl}`
+                    : "尚未配置 Live2D 模型。把模型放到 assets/models/<名称>/，然后在下方填入 .model3.json 的地址。"}
             </div>
             <div className="flex items-center gap-2">
               <input
                 value={modelInput}
                 onChange={(event) => setModelInput(event.target.value)}
-                placeholder="/assets/models/host_a/host_a.model3.json"
+                placeholder="/assets/models/Haru/Haru.model3.json"
                 className="h-7 w-80 rounded border border-[#2a2a2a] bg-[#151515] px-2 text-[11px] text-neutral-200 outline-none focus:border-[#3a3a3a]"
               />
               <button
@@ -433,7 +582,9 @@ export const VirtualStage: React.FC = () => {
                 加载
               </button>
             </div>
-            {!runtimeReady && <div className="text-[10px] text-amber-500">Live2D 运行时未就绪</div>}
+            <div className="text-[10px] text-neutral-600">
+              运行时：{runtimeReady ? "就绪" : "未就绪"}｜状态：{stageStatus}｜{debugInfo || "无诊断信息"}
+            </div>
             {modelError && <div className="text-[10px] text-rose-400">{modelError}</div>}
           </div>
         )}
@@ -466,6 +617,29 @@ export const VirtualStage: React.FC = () => {
         >
           回到开头
         </button>
+        <div className="flex items-center gap-1">
+          {([["nod", "点头"], ["shake_head", "摇头"], ["wave", "挥手"], ["laugh", "笑"], ["cry", "哭"], ["angry", "生气"]] as const).map(([id, label]) => {
+            const item = catalog[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                disabled={!item}
+                onClick={() =>
+                  item &&
+                  setForceAction({
+                    params: item.params,
+                    startedAt: performance.now(),
+                    duration: Math.max(0.8, item.duration),
+                  })
+                }
+                className="h-6 rounded bg-[#1e1e1e] px-2 text-[10px] text-neutral-400 hover:bg-[#2a2a2a] disabled:opacity-40"
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
         <div className="relative h-1 flex-1 overflow-hidden rounded bg-[#1c1c1c]">
           <div
             className="absolute inset-y-0 left-0 bg-[#3b82f6]"
