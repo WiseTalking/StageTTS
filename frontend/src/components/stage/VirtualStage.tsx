@@ -295,8 +295,11 @@ export const VirtualStage: React.FC = () => {
   const [motionGroups, setMotionGroups] = useState<string[]>([]);
   const [expressions, setExpressions] = useState<string[]>([]);
   const [manualAngle, setManualAngle] = useState({ x: 0, y: 0, z: 0 });
+  const [manualArm, setManualArm] = useState(0);
+  const manualArmRef = useRef(0);
   const manualRef = useRef(manualAngle);
   manualRef.current = manualAngle;
+  manualArmRef.current = manualArm;
   forceActionRef.current = forceAction;
 
   const projectId = script?.project_id ?? null;
@@ -352,7 +355,7 @@ export const VirtualStage: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     const resolve = async () => {
-      const saved = projectId ? window.localStorage.getItem(`stage-model-v2:${projectId}`) : null;
+      const saved = projectId ? window.localStorage.getItem(`stage-model-v3:${projectId}`) : null;
       const candidates = [configuredModel, saved, DEFAULT_MODELS[0].url].filter(
         (value): value is string => Boolean(value),
       );
@@ -492,6 +495,17 @@ export const VirtualStage: React.FC = () => {
       }
     } catch {
       /* 无此参数 */
+    }
+    const armValue = manualArmRef.current;
+    if (armValue) {
+      const armId = resolveParam("ParamArmRA") ?? resolveParam("ParamArmLA");
+      if (armId) {
+        try {
+          core.setParameterValueById(armId, armValue, 1);
+        } catch {
+          /* 忽略 */
+        }
+      }
     }
     const manual = manualRef.current;
     if (manual.x || manual.y || manual.z) {
@@ -994,6 +1008,18 @@ export const VirtualStage: React.FC = () => {
             max={30}
             value={manualAngle.y}
             onChange={(event) => setManualAngle((prev) => ({ ...prev, y: Number(event.target.value) }))}
+            className="w-16"
+          />
+        </label>
+        <label className="flex items-center gap-1 text-[10px] text-neutral-500">
+          手臂
+          <input
+            type="range"
+            min={-1}
+            max={1}
+            step={0.05}
+            value={manualArm}
+            onChange={(event) => setManualArm(Number(event.target.value))}
             className="w-16"
           />
         </label>

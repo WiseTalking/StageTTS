@@ -7,29 +7,39 @@ export interface Live2DModelOption {
 
 export const LIVE2D_MODELS: Live2DModelOption[] = [
   {
-    label: "Hiyori（官方样例）",
-    url: "/assets/models/Hiyori/Hiyori.model3.json",
-    note: "表情丰富，适合女声对白",
+    label: "Mao（官方样例·双臂全身）",
+    url: "/assets/models/mao/Mao.model3.json",
+    note: "132 参数，含双臂三段与手腕，挥手/鼓掌/指向都能表现",
   },
   {
-    label: "Haru（官方样例·半身）",
+    label: "hibiki（官方样例·全身）",
+    url: "/assets/models/hibiki/hibiki.model3.json",
+    note: "25 参数，只有单臂，肢体表现有限",
+  },
+  {
+    label: "Hiyori（官方样例·双臂）",
+    url: "/assets/models/Hiyori/Hiyori.model3.json",
+    note: "70 参数，含双臂与手部",
+  },
+  {
+    label: "Haru（官方样例）",
     url: "/assets/models/Haru/Haru.model3.json",
-    note: "参数完整，口型/眉眼/头部都有；无手臂",
+    note: "表情完整，手臂参数存在但绑定较弱",
+  },
+  {
+    label: "Natori（官方样例·男）",
+    url: "/assets/models/Natori/Natori.model3.json",
+    note: "96 参数，多段手臂骨骼",
+  },
+  {
+    label: "Rice（官方样例）",
+    url: "/assets/models/Rice/Rice.model3.json",
+    note: "96 参数，非人类形象",
   },
   {
     label: "Mark（官方样例·男）",
     url: "/assets/models/Mark/Mark.model3.json",
     note: "轻量，参数少，只适合口型测试",
-  },
-  {
-    label: "Natori（官方样例·男）",
-    url: "/assets/models/Natori/Natori.model3.json",
-    note: "成熟男性形象，带表情集",
-  },
-  {
-    label: "Rice（官方样例）",
-    url: "/assets/models/Rice/Rice.model3.json",
-    note: "非人类形象，演示用",
   },
 ];
 
