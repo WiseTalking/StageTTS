@@ -200,6 +200,45 @@ def _weight_scope(client: httpx.Client, errors: list[str]) -> Iterator[dict[str,
                 errors.append(f"恢复默认权重失败：{exc}")
 
 
+VOICE_CLEAN_FILTER = (
+    "highpass=f=70,afftdn=nf=-45:nr=12,"
+    "agate=threshold=0.03:ratio=6:attack=2:release=80"
+)
+
+
+def apply_voice_cleanup(wav_path) -> bool:
+    """Suppress inter-word hiss while keeping speech intact.
+
+    GPT-SoVITS clones the reference's noise floor, which becomes audible in the
+    gaps between syllables; a light denoise plus a gentle gate removes it.
+    """
+    import subprocess as _subprocess
+    from pathlib import Path as _Path
+
+    try:
+        from backend import config as _config
+    except Exception:  # pragma: no cover - import guard
+        return False
+    if not bool(getattr(_config, "TTS_VOICE_CLEAN", True)):
+        return False
+    path = _Path(wav_path)
+    if not path.is_file():
+        return False
+    temp = path.with_name(path.stem + "_clean.wav")
+    try:
+        result = _subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(path),
+             "-af", VOICE_CLEAN_FILTER, "-c:a", "pcm_s16le", str(temp)],
+            capture_output=True, text=True, timeout=180,
+        )
+    except (OSError, _subprocess.SubprocessError):
+        return False
+    if result.returncode != 0 or not temp.is_file():
+        return False
+    temp.replace(path)
+    return True
+
+
 def measure_wav_duration(wav_path: Path) -> float:
     """精确测量合成 WAV 文件时长（秒）。"""
     try:
@@ -684,6 +723,10 @@ def synthesize_segments_grouped(
 
                             _vocals = _resolve_project_vocals(script) if "_resolve_project_vocals" in globals() else None
                             match_tilt(finished_wav, _vocals, seg.start, seg.end)
+                        except Exception:
+                            pass
+                        try:
+                            apply_voice_cleanup(finished_wav)
                         except Exception:
                             pass
                         actual_duration = measure_wav_duration(finished_wav)
