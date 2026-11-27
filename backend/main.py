@@ -985,6 +985,28 @@ def list_character_refs(project_id: str, speaker: str) -> dict:
         text = (ref.text or "").strip()
         chars = len(text)
         cps = round(chars / duration, 2) if duration and duration > 0.2 else None
+        rms_db = None
+        if exists:
+            try:
+                import numpy as np
+                import soundfile as sf
+
+                audio, _rate = sf.read(str(path), dtype="float32", always_2d=True)
+                if audio.size:
+                    rms_db = round(float(20.0 * np.log10(max(float(np.sqrt((audio ** 2).mean())), 1e-9))), 1)
+            except (OSError, RuntimeError, ValueError):
+                rms_db = None
+        warnings = []
+        if not exists:
+            warnings.append("文件缺失")
+        if duration is not None and duration < 3.0:
+            warnings.append("短于 3 秒，克隆易截断")
+        if rms_db is not None and rms_db < -30.0:
+            warnings.append("音量过低，噪声会被放大")
+        if cps is not None and cps > 9.0:
+            warnings.append("语速过快")
+        if not text:
+            warnings.append("缺少参考文本")
         items.append(
             {
                 "key": key,
@@ -995,6 +1017,8 @@ def list_character_refs(project_id: str, speaker: str) -> dict:
                 "chars": chars,
                 "cps": cps,
                 "exists": exists,
+                "rms_db": rms_db,
+                "warnings": warnings,
                 "url": ref.wav,
             }
         )

@@ -883,6 +883,8 @@ interface CharacterRefItem {
   chars: number;
   cps: number | null;
   exists: boolean;
+  rms_db: number | null;
+  warnings: string[];
 }
 
 /** 角色音色库：列出该角色所有参考音（含分档），可直接试听与清理。 */
@@ -967,9 +969,12 @@ const ReferenceLibrary: React.FC<{ projectId: string; speaker: string }> = ({ pr
             </span>
             <span
               className={"min-w-0 flex-1 truncate text-[10px] " + (item.exists ? "text-neutral-400" : "text-rose-400")}
-              title={item.text}
+              title={item.text + (item.warnings.length ? "\\n⚠ " + item.warnings.join("；") : "")}
             >
               {item.exists ? item.text || "（无文本）" : "文件缺失"}
+              {item.warnings.length > 0 && (
+                <span className="ml-1 text-amber-400">⚠{item.warnings.length}</span>
+              )}
             </span>
             <button
               type="button"
