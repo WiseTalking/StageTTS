@@ -153,6 +153,7 @@ export const VirtualStage: React.FC = () => {
   const [catalog, setCatalog] = useState<Record<string, { params: Record<string, Array<[number, number]>>; duration: number }>>({});
   const [forceAction, setForceAction] = useState<{ params: Record<string, Array<[number, number]>>; startedAt: number; duration: number } | null>(null);
   const forceActionRef = useRef<typeof forceAction>(null);
+  const [diagnostics, setDiagnostics] = useState("");
   forceActionRef.current = forceAction;
 
   const projectId = script?.project_id ?? null;
@@ -460,6 +461,32 @@ export const VirtualStage: React.FC = () => {
       last = now;
       applyLive2D();
       const model = modelRef.current;
+      if (model && now % 500 < 20) {
+        const core = (model.internalModel as unknown as { coreModel?: { getParameterValueById?: (id: string) => number; _parameterIds?: string[] } })
+          ?.coreModel;
+        const read = (id: string) => {
+          try {
+            return core?.getParameterValueById?.(id)?.toFixed?.(2) ?? "n/a";
+          } catch {
+            return "err";
+          }
+        };
+        const ids = core?._parameterIds ?? [];
+        setDiagnostics(
+          "动作库 " +
+            Object.keys(catalog).length +
+            "｜模型参数 " +
+            ids.length +
+            "｜AngleY " +
+            read("ParamAngleY") +
+            "｜EyeL " +
+            read("ParamEyeLOpen") +
+            "｜Mouth " +
+            read("ParamMouthOpenY") +
+            "｜试演 " +
+            (forceActionRef.current ? "是" : "否"),
+        );
+      }
       if (model && typeof model.update === "function") {
         try {
           model.update(deltaMs);
@@ -523,6 +550,7 @@ export const VirtualStage: React.FC = () => {
           </select>
           <span className="text-neutral-500">状态：{stageStatus}</span>
           {debugInfo && <span className="text-neutral-600">{debugInfo}</span>}
+          {diagnostics && <span className="text-amber-500">{diagnostics}</span>}
         </div>
         <div className="flex items-center gap-3">
           <span>情绪：{emotionLabel}</span>
