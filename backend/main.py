@@ -928,3 +928,29 @@ def get_avatar_cues(project_id: str, include_mouth: bool = True, mouth_fps: int 
         "duration": script.media.duration,
         "cues": cues,
     }
+
+
+@app.get("/api/avatar/models")
+def list_avatar_models() -> dict:
+    """扫描 assets/models 下的 Live2D 模型，供前端下拉与角色绑定使用。"""
+    root = config.ASSETS_DIR / "models"
+    items = []
+    if root.is_dir():
+        for folder in sorted(root.iterdir()):
+            if not folder.is_dir():
+                continue
+            entries = sorted(folder.glob("*.model3.json")) or sorted(folder.glob("*.model.json"))
+            if not entries:
+                continue
+            entry = entries[0]
+            total = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
+            items.append(
+                {
+                    "id": folder.name,
+                    "label": folder.name,
+                    "url": f"/assets/models/{folder.name}/{entry.name}",
+                    "format": "cubism4" if entry.name.endswith(".model3.json") else "cubism2",
+                    "size_mb": round(total / 1024 / 1024, 1),
+                }
+            )
+    return {"models": items, "root": str(root)}

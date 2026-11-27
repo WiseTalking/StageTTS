@@ -88,6 +88,47 @@ function paramScale(id: string): number {
   return 1;
 }
 
+/** 参数名兼容层：新式 ParamAngleX 与旧式 PARAM_ANGLE_X 都能匹配到模型真实 ID。 */
+const PARAM_ALIASES: Record<string, string[]> = {
+  ParamArmLA: ["ParamArmL", "PARAM_ARM_L_A", "PARAM_ARM_L"],
+  ParamArmRA: ["ParamArmR", "PARAM_ARM_R_A", "PARAM_ARM_R"],
+  ParamHandL: ["PARAM_HAND_L", "ParamHandL_A"],
+  ParamHandR: ["PARAM_HAND_R", "ParamHandR_A"],
+  ParamEyeLOpen: ["PARAM_EYE_L_OPEN"],
+  ParamEyeROpen: ["PARAM_EYE_R_OPEN"],
+  ParamBrowLY: ["PARAM_BROW_L_Y"],
+  ParamBrowRY: ["PARAM_BROW_R_Y"],
+  ParamMouthOpenY: ["PARAM_MOUTH_OPEN_Y"],
+  ParamMouthForm: ["PARAM_MOUTH_FORM"],
+  ParamBodyAngleX: ["PARAM_BODY_ANGLE_X"],
+  ParamBodyAngleZ: ["PARAM_BODY_ANGLE_Z"],
+  ParamBreath: ["PARAM_BREATH"],
+};
+
+function normalizeParamId(id: string): string {
+  return id.replace(/_/g, "").toUpperCase();
+}
+
+function buildParamResolver(ids: string[]): (canonical: string) => string | null {
+  const index = new Map<string, string>();
+  for (const id of ids) {
+    index.set(normalizeParamId(id), id);
+  }
+  return (canonical: string) => {
+    const direct = index.get(normalizeParamId(canonical));
+    if (direct) {
+      return direct;
+    }
+    for (const alias of PARAM_ALIASES[canonical] ?? []) {
+      const hit = index.get(normalizeParamId(alias));
+      if (hit) {
+        return hit;
+      }
+    }
+    return null;
+  };
+}
+
 const EMOTION_LABEL: Record<string, string> = {
   neutral: "平静",
   happy: "喜悦",
@@ -309,6 +350,7 @@ export const VirtualStage: React.FC = () => {
 
   const cueRef = useRef<AvatarActionCue | null>(null);
   const mouthRef = useRef(0);
+  const paramResolverRef = useRef<(canonical: string) => string | null>(() => null);
   const timeRef = useRef(0);
 
   cueRef.current = cue;
@@ -321,13 +363,17 @@ export const VirtualStage: React.FC = () => {
     if (!core) {
       return;
     }
+    const resolveParam = paramResolverRef.current;
     const forced = forceActionRef.current;
     const forcedActive = Boolean(forced && performance.now() - forced.startedAt < forced.duration * 1000);
     if (forced && forcedActive) {
       const progress = Math.min(1, (performance.now() - forced.startedAt) / (forced.duration * 1000));
       for (const [name, track] of Object.entries(forced.params)) {
         try {
-          core.setParameterValueById(name, lerpTrack(track, progress) * paramScale(name), 1);
+          const resolved = resolveParam(name);
+          if (resolved) {
+            core.setParameterValueById(resolved, lerpTrack(track, progress) * paramScale(name), 1);
+          }
         } catch {
           /* 忽略未知参数 */
         }
@@ -339,7 +385,10 @@ export const VirtualStage: React.FC = () => {
     if (frame) {
       for (const [name, value] of Object.entries(frame.params)) {
         try {
-          core.setParameterValueById(name, value * paramScale(name), 1);
+          const resolved = resolveParam(name);
+        if (resolved) {
+          core.setParameterValueById(resolved, value * paramScale(name), 1);
+        }
         } catch {
           /* 模型没有该参数时忽略 */
         }
@@ -356,16 +405,22 @@ export const VirtualStage: React.FC = () => {
       }
     }
     try {
-      core.setParameterValueById("ParamMouthOpenY", mouthValue, 1);
+      const mouthId = resolveParam("ParamMouthOpenY");
+      if (mouthId) {
+        core.setParameterValueById(mouthId, mouthValue, 1);
+      }
     } catch {
       /* 无此参数 */
     }
     const manual = manualRef.current;
     if (manual.x || manual.y || manual.z) {
       try {
-        core.setParameterValueById("ParamAngleX", manual.x, 1);
-        core.setParameterValueById("ParamAngleY", manual.y, 1);
-        core.setParameterValueById("ParamAngleZ", manual.z, 1);
+        for (const [id, value] of [["ParamAngleX", manual.x], ["ParamAngleY", manual.y], ["ParamAngleZ", manual.z]] as const) {
+          const resolved = resolveParam(id);
+          if (resolved) {
+            core.setParameterValueById(resolved, value, 1);
+          }
+        }
       } catch {
         /* 无此参数 */
       }
@@ -376,7 +431,10 @@ export const VirtualStage: React.FC = () => {
     );
     if (!actionProvidesMouthForm) {
       try {
-        core.setParameterValueById("ParamMouthForm", 0.2 + mouthValue * 0.4, 1);
+        const formId = resolveParam("ParamMouthForm");
+        if (formId) {
+          core.setParameterValueById(formId, 0.2 + mouthValue * 0.4, 1);
+        }
       } catch {
         /* 无此参数 */
       }
@@ -491,6 +549,7 @@ export const VirtualStage: React.FC = () => {
           | { _parameterIds?: string[]; getParameterCount?: () => number }
           | undefined;
         const params: string[] = core?._parameterIds ? Array.from(core._parameterIds) : [];
+        paramResolverRef.current = buildParamResolver(params);
         const hasArm = params.some((id) => id.startsWith("ParamArm"));
         const bodyShape = model.height > model.width * 1.4 ? "全身" : "半身";
         setDebugInfo(
