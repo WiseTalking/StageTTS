@@ -202,10 +202,10 @@ function scaleToParameterRange(
     if (index >= 0) {
       const rawMin = core.getParameterMinimumValue?.(index);
       const rawMax = core.getParameterMaximumValue?.(index);
-      if (typeof rawMin === number && Number.isFinite(rawMin)) {
+      if (typeof rawMin === "number" && Number.isFinite(rawMin)) {
         min = rawMin;
       }
-      if (typeof rawMax === number && Number.isFinite(rawMax)) {
+      if (typeof rawMax === "number" && Number.isFinite(rawMax)) {
         max = rawMax;
       }
     }
