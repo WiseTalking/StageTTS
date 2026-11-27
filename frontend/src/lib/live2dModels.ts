@@ -7,14 +7,14 @@ export interface Live2DModelOption {
 
 export const LIVE2D_MODELS: Live2DModelOption[] = [
   {
-    label: "Haru（官方样例·半身）",
-    url: "/assets/models/Haru/Haru.model3.json",
-    note: "参数完整，口型/眉眼/头部都有；无手臂",
-  },
-  {
     label: "Hiyori（官方样例）",
     url: "/assets/models/Hiyori/Hiyori.model3.json",
     note: "表情丰富，适合女声对白",
+  },
+  {
+    label: "Haru（官方样例·半身）",
+    url: "/assets/models/Haru/Haru.model3.json",
+    note: "参数完整，口型/眉眼/头部都有；无手臂",
   },
   {
     label: "Mark（官方样例·男）",

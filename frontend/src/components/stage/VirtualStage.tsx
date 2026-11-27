@@ -64,7 +64,14 @@ function loadLive2DRuntime(): Promise<boolean> {
 const FALLBACK_ACTIONS: Record<string, { params: Record<string, Array<[number, number]>>; duration: number }> = {
   nod: { duration: 0.85, params: { ParamAngleY: [[0, 0], [0.25, -0.3], [0.5, 0.08], [0.75, -0.2], [1, 0]] } },
   shake_head: { duration: 0.9, params: { ParamAngleX: [[0, 0], [0.25, 0.25], [0.5, -0.25], [0.75, 0.15], [1, 0]] } },
-  wave: { duration: 1.4, params: { ParamAngleZ: [[0, 0], [0.3, 0.15], [0.5, -0.1], [0.7, 0.15], [1, 0]] } },
+  wave: {
+    duration: 1.4,
+    params: {
+      ParamAngleZ: [[0, 0.2], [0.3, 0.6], [0.5, 0.35], [0.7, 0.6], [1, 0]],
+      ParamArmLA: [[0, 0], [0.25, 0.9], [0.5, 0.6], [0.75, 0.9], [1, 0]],
+      ParamHandL: [[0, 0], [0.3, 0.6], [0.6, -0.2], [0.85, 0.6], [1, 0]],
+    },
+  },
   laugh: { duration: 1.2, params: { ParamMouthForm: [[0, 0], [0.25, 0.85], [0.75, 0.7], [1, 0]] } },
   cry: { duration: 1.5, params: { ParamMouthForm: [[0, 0], [0.3, -0.75], [0.8, -0.6], [1, 0]], ParamBrowLY: [[0, 0], [0.3, -0.6], [1, 0]] } },
   angry: { duration: 1.1, params: { ParamBrowLY: [[0, 0], [0.2, 0.6], [1, 0]], ParamMouthForm: [[0, 0], [0.2, -0.7], [1, 0]] } },
@@ -227,7 +234,7 @@ export const VirtualStage: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     const resolve = async () => {
-      const saved = projectId ? window.localStorage.getItem(`stage-model:${projectId}`) : null;
+      const saved = projectId ? window.localStorage.getItem(`stage-model-v2:${projectId}`) : null;
       const candidates = [configuredModel, saved, DEFAULT_MODELS[0].url].filter(
         (value): value is string => Boolean(value),
       );
@@ -484,16 +491,27 @@ export const VirtualStage: React.FC = () => {
           | { _parameterIds?: string[]; getParameterCount?: () => number }
           | undefined;
         const params: string[] = core?._parameterIds ? Array.from(core._parameterIds) : [];
+        const hasArm = params.some((id) => id.startsWith("ParamArm"));
+        const bodyShape = model.height > model.width * 1.4 ? "全身" : "半身";
         setDebugInfo(
-          `参数 ${params.length} 个｜口型 ${params.includes("ParamMouthOpenY") ? "有" : "缺"}｜尺寸 ${Math.round(
-            model.width,
-          )}×${Math.round(model.height)}`,
+          "参数 " +
+            params.length +
+            " 个｜口型 " +
+            (params.includes("ParamMouthOpenY") ? "有" : "缺") +
+            "｜手臂 " +
+            (hasArm ? "有" : "缺") +
+            "｜体型 " +
+            bodyShape +
+            "｜" +
+            Math.round(model.width) +
+            "×" +
+            Math.round(model.height),
         );
         // Mark 等模型参数很少（42 个），没有头部/表情绑定，自动换到参数完整的样例
         const richModel = DEFAULT_MODELS[0].url;
         if (params.length > 0 && params.length < 60 && modelUrl !== richModel) {
           if (projectId) {
-            window.localStorage.setItem(`stage-model:${projectId}`, richModel);
+            window.localStorage.setItem(`stage-model-v2:${projectId}`, richModel);
           }
           setModelInput(richModel);
           setModelError(`当前模型只有 ${params.length} 个参数，缺少头部/表情绑定，已自动切换到 Haru`);
@@ -548,7 +566,7 @@ export const VirtualStage: React.FC = () => {
       return;
     }
     if (projectId) {
-      window.localStorage.setItem(`stage-model:${projectId}`, value);
+      window.localStorage.setItem(`stage-model-v2:${projectId}`, value);
     }
     setModelUrl(value);
   };
@@ -576,7 +594,7 @@ export const VirtualStage: React.FC = () => {
               setModelUrl(value);
               setModelInput(value);
               if (projectId) {
-                window.localStorage.setItem(`stage-model:${projectId}`, value);
+                window.localStorage.setItem(`stage-model-v2:${projectId}`, value);
               }
             }}
             className="h-5 rounded border border-[#2a2a2a] bg-[#151515] px-1 text-[10px] text-neutral-300 outline-none"
