@@ -348,11 +348,3 @@ def is_banquet_configured() -> bool:
         return True
     except RuntimeError:
         return False
-
-
-def _voice_clean_enabled() -> bool:
-    raw = (os.environ.get("TTS_VOICE_CLEAN", "1") or "").strip().lower()
-    return raw not in {"0", "false", "no", "off", ""}
-
-
-TTS_VOICE_CLEAN = _voice_clean_enabled()
