@@ -129,6 +129,45 @@ function buildParamResolver(ids: string[]): (canonical: string) => string | null
   };
 }
 
+/** 语义动作/情绪 → 模型自带动作组/表情名的候选（按优先级尝试）。 */
+const ACTION_MOTION_CANDIDATES: Record<string, string[]> = {
+  wave: ["Tap", "Flick", "Idle"],
+  point: ["Tap", "Flick"],
+  nod: ["Flick", "Tap"],
+  shake_head: ["Flick"],
+  laugh: ["Tap", "Idle"],
+  cry: ["Flick", "Idle"],
+  angry: ["Tap", "Flick"],
+  sigh: ["Flick"],
+  step_back: ["Flick"],
+  turn_left: ["Flick"],
+  turn_right: ["Flick"],
+  breath: ["Idle"],
+  idle: ["Idle"],
+};
+
+const EMOTION_EXPRESSION_CANDIDATES: Record<string, string[]> = {
+  happy: ["Happy", "Smile", "f01", "Normal"],
+  angry: ["Angry"],
+  sad: ["Sad"],
+  whisper: ["Normal"],
+  neutral: ["Normal"],
+};
+
+function pickCandidate(candidates: string[] | undefined, available: string[]): string | null {
+  if (!candidates?.length || !available.length) {
+    return null;
+  }
+  const lower = available.map((item) => item.toLowerCase());
+  for (const candidate of candidates) {
+    const index = lower.indexOf(candidate.toLowerCase());
+    if (index >= 0) {
+      return available[index];
+    }
+  }
+  return null;
+}
+
 const EMOTION_LABEL: Record<string, string> = {
   neutral: "平静",
   happy: "喜悦",
@@ -217,6 +256,14 @@ export const VirtualStage: React.FC = () => {
   const [forceAction, setForceAction] = useState<{ params: Record<string, Array<[number, number]>>; startedAt: number; duration: number } | null>(null);
   const forceActionRef = useRef<typeof forceAction>(null);
   const [motionsOff, setMotionsOff] = useState(false);
+  const [liveInfo, setLiveInfo] = useState("");
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(1);
+  const lastCueKeyRef = useRef<string>("");
+  const expressionRef = useRef<string[]>([]);
+  const motionGroupRef = useRef<string[]>([]);
+  const [motionGroups, setMotionGroups] = useState<string[]>([]);
+  const [expressions, setExpressions] = useState<string[]>([]);
   const [manualAngle, setManualAngle] = useState({ x: 0, y: 0, z: 0 });
   const manualRef = useRef(manualAngle);
   manualRef.current = manualAngle;
@@ -353,6 +400,9 @@ export const VirtualStage: React.FC = () => {
   const paramResolverRef = useRef<(canonical: string) => string | null>(() => null);
   const timeRef = useRef(0);
 
+  zoomRef.current = zoom;
+  expressionRef.current = expressions;
+  motionGroupRef.current = motionGroups;
   cueRef.current = cue;
   mouthRef.current = mouth;
   timeRef.current = currentTime;
@@ -510,13 +560,12 @@ export const VirtualStage: React.FC = () => {
         const fit = () => {
           const width = app.renderer.width / (app.renderer.resolution || 1);
           const height = app.renderer.height / (app.renderer.resolution || 1);
-          const scale = Math.min(width / model.width, height / model.height) * 1.35;
+          const scale = Math.min(width / model.width, height / model.height) * zoomRef.current * 0.95;
           model.scale.set(scale);
           model.position.set(width / 2, height / 2 + height * 0.16);
         };
         fit();
         app.stage.addChild(model);
-        (model as unknown as { autoUpdate: boolean }).autoUpdate = false;
         (model as unknown as { autoUpdate: boolean }).autoUpdate = false;
         modelRef.current = model;
         // 停用模型自带动作，否则它每帧覆盖头部/眼睛参数，表现层只能看到口型
@@ -541,6 +590,20 @@ export const VirtualStage: React.FC = () => {
           const handler = () => applyLive2D();
           internal.on("beforeModelUpdate", handler);
           (model as unknown as { __stageHandler?: () => void }).__stageHandler = handler;
+        }
+        try {
+          const internalAny = model.internalModel as unknown as {
+            motionManager?: { definitions?: Record<string, unknown[]> };
+            expressionManager?: { definitions?: Array<{ Name?: string }> };
+          };
+          const groups = Object.keys(internalAny.motionManager?.definitions ?? {});
+          setMotionGroups(groups);
+          const exps = (internalAny.expressionManager?.definitions ?? [])
+            .map((item) => item?.Name ?? "")
+            .filter(Boolean);
+          setExpressions(exps);
+        } catch {
+          /* 没有动作/表情系统时忽略 */
         }
         setModelLoaded(true);
         setStageStatus("已加载");
@@ -598,12 +661,53 @@ export const VirtualStage: React.FC = () => {
       const deltaMs = Math.min(100, Math.max(0, now - last));
       last = now;
       applyLive2D();
-      const currentModel = modelRef.current;
-      const coreUpdate = (currentModel?.internalModel as unknown as { coreModel?: { update?: () => void } })?.coreModel;
-      try {
-        coreUpdate?.update?.();
-      } catch {
-        /* 某些模型在动作未初始化时会抛错，忽略即可 */
+      // 句切换时触发一次模型自带动作/表情（原生动画优先，参数轨道作为兜底）
+      const activeCue = cueRef.current;
+      const liveModelForCue = modelRef.current;
+      if (activeCue && liveModelForCue) {
+        const cueKey = String(activeCue.segment_id) + ":" + activeCue.action + ":" + activeCue.emotion;
+        if (lastCueKeyRef.current !== cueKey) {
+          lastCueKeyRef.current = cueKey;
+          try {
+            const expressionName = pickCandidate(EMOTION_EXPRESSION_CANDIDATES[activeCue.emotion], expressionRef.current);
+            if (expressionName) {
+              liveModelForCue.expression(expressionName);
+            }
+          } catch {
+            /* 忽略 */
+          }
+          try {
+            const motionGroup = pickCandidate(ACTION_MOTION_CANDIDATES[activeCue.action ?? ""], motionGroupRef.current);
+            if (motionGroup) {
+              liveModelForCue.motion(motionGroup, 0);
+            }
+          } catch {
+            /* 忽略 */
+          }
+        }
+      }
+
+      const liveModel = modelRef.current;
+      if (liveModel && Math.floor(now / 400) !== Math.floor((now - 16) / 400)) {
+        const liveCore = (liveModel.internalModel as unknown as {
+          coreModel?: {
+            getParameterValueById?: (id: string) => number;
+            _parameterIds?: string[];
+          };
+        })?.coreModel;
+        const resolver = paramResolverRef.current;
+        const read = (canonical: string) => {
+          const id = resolver(canonical);
+          if (!id || !liveCore?.getParameterValueById) {
+            return canonical + "=n/a";
+          }
+          try {
+            return id + "=" + liveCore.getParameterValueById(id).toFixed(2);
+          } catch {
+            return id + "=err";
+          }
+        };
+        setLiveInfo(read("ParamArmRA") + " " + read("ParamAngleY") + " " + read("ParamMouthOpenY"));
       }
       const model = modelRef.current;
       if (model && typeof model.update === "function") {
@@ -669,6 +773,7 @@ export const VirtualStage: React.FC = () => {
           </select>
           <span className="text-neutral-500">状态：{stageStatus}</span>
           {debugInfo && <span className="text-neutral-600">{debugInfo}</span>}
+          {liveInfo && <span className="text-amber-500">{liveInfo}</span>}
         </div>
         <div className="flex items-center gap-3">
           <span>情绪：{emotionLabel}</span>
@@ -770,6 +875,52 @@ export const VirtualStage: React.FC = () => {
         >
           {motionsOff ? "自带动作已停" : "停用自带动作"}
         </button>
+        <div className="flex items-center gap-1">
+          {motionGroups.map((group) => (
+            <button
+              key={group}
+              type="button"
+              onClick={() => {
+                try {
+                  modelRef.current?.motion(group, 0);
+                } catch {
+                  /* 忽略 */
+                }
+              }}
+              className="h-6 rounded bg-[#1e3a5f] px-2 text-[10px] text-sky-200 hover:bg-[#24486f]"
+            >
+              动作·{group}
+            </button>
+          ))}
+          {expressions.slice(0, 6).map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => {
+                try {
+                  modelRef.current?.expression(name);
+                } catch {
+                  /* 忽略 */
+                }
+              }}
+              className="h-6 rounded bg-[#3a2a4f] px-2 text-[10px] text-purple-200 hover:bg-[#4a3663]"
+            >
+              表情·{name}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-1 text-[10px] text-neutral-500">
+          缩放
+          <input
+            type="range"
+            min={0.6}
+            max={2}
+            step={0.1}
+            value={zoom}
+            onChange={(event) => setZoom(Number(event.target.value))}
+            className="w-16"
+          />
+        </label>
         <div className="flex items-center gap-1">
           {([["nod", "点头"], ["shake_head", "摇头"], ["wave", "挥手"], ["laugh", "笑"], ["cry", "哭"], ["angry", "生气"]] as const).map(([id, label]) => {
             const item = catalog[id];
