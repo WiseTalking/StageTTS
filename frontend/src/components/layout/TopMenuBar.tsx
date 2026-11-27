@@ -16,6 +16,7 @@ import { ApiError, type GpuDevice, fetchGpuStatus, renderVideo } from "../../ser
 import { useProjectStore } from "../../store/useProjectStore";
 import { useWorkflowStore } from "../../store/useWorkflowStore";
 import { type WorkspacePreset, pipelineNodeHint, pipelineStartForNode } from "../../types/workflow";
+import { CharacterWallPanel } from "../panels/CharacterWallPanel";
 import { SettingsPage } from "../SettingsPage";
 import { PipelineRunControls } from "../workflow/PipelineRunControls";
 
@@ -63,6 +64,7 @@ export const TopMenuBar: React.FC = () => {
   const appendLog = useWorkflowStore((s) => s.appendLog);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [wallOpen, setWallOpen] = useState(false);
   const [actionToast, setActionToast] = useState<string | null>(null);
   const previewMode = useProjectStore((s) => s.previewMode);
   const setPreviewMode = useProjectStore((s) => s.setPreviewMode);
@@ -186,7 +188,7 @@ export const TopMenuBar: React.FC = () => {
     window.setTimeout(() => setActionToast(null), 3000);
   };
 
-  return (
+  const header = (
     <header className="flex h-9 shrink-0 items-center justify-between bg-[#222222] px-3 text-[12px]">
       <div className="flex items-center gap-2">
         <div className="flex items-center gap-1.5 text-[13px] font-medium text-primary">
@@ -239,6 +241,15 @@ export const TopMenuBar: React.FC = () => {
           );
         })}
       </nav>
+
+      <button
+        type="button"
+        onClick={() => setWallOpen(true)}
+        title="角色墙：总览角色形象、参考音与出场片段"
+        className="flex h-6 items-center gap-1.5 rounded-[4px] bg-[#1a1a1a] px-2.5 text-[12px] font-medium text-secondary transition-colors hover:text-primary"
+      >
+        <span>角色</span>
+      </button>
 
       <button
         type="button"
@@ -325,5 +336,12 @@ export const TopMenuBar: React.FC = () => {
         )}
       </div>
     </header>
+  );
+
+  return (
+    <>
+      {header}
+      {wallOpen && <CharacterWallPanel onClose={() => setWallOpen(false)} />}
+    </>
   );
 };
