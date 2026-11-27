@@ -66,6 +66,15 @@ function loadLive2DRuntime(): Promise<boolean> {
   return loadLive2DModule().then((module) => Boolean(module?.Live2DModel));
 }
 
+const FALLBACK_ACTIONS: Record<string, { params: Record<string, Array<[number, number]>>; duration: number }> = {
+  nod: { duration: 0.85, params: { ParamAngleY: [[0, 0], [0.25, -0.3], [0.5, 0.08], [0.75, -0.2], [1, 0]] } },
+  shake_head: { duration: 0.9, params: { ParamAngleX: [[0, 0], [0.25, 0.25], [0.5, -0.25], [0.75, 0.15], [1, 0]] } },
+  wave: { duration: 1.4, params: { ParamAngleZ: [[0, 0], [0.3, 0.15], [0.5, -0.1], [0.7, 0.15], [1, 0]] } },
+  laugh: { duration: 1.2, params: { ParamMouthForm: [[0, 0], [0.25, 0.85], [0.75, 0.7], [1, 0]] } },
+  cry: { duration: 1.5, params: { ParamMouthForm: [[0, 0], [0.3, -0.75], [0.8, -0.6], [1, 0]], ParamBrowLY: [[0, 0], [0.3, -0.6], [1, 0]] } },
+  angry: { duration: 1.1, params: { ParamBrowLY: [[0, 0], [0.2, 0.6], [1, 0]], ParamMouthForm: [[0, 0], [0.2, -0.7], [1, 0]] } },
+};
+
 const EMOTION_LABEL: Record<string, string> = {
   neutral: "平静",
   happy: "喜悦",
@@ -153,7 +162,6 @@ export const VirtualStage: React.FC = () => {
   const [catalog, setCatalog] = useState<Record<string, { params: Record<string, Array<[number, number]>>; duration: number }>>({});
   const [forceAction, setForceAction] = useState<{ params: Record<string, Array<[number, number]>>; startedAt: number; duration: number } | null>(null);
   const forceActionRef = useRef<typeof forceAction>(null);
-  const [diagnostics, setDiagnostics] = useState("");
   forceActionRef.current = forceAction;
 
   const projectId = script?.project_id ?? null;
@@ -252,7 +260,7 @@ export const VirtualStage: React.FC = () => {
         }
         setCatalog(map);
       })
-      .catch(() => undefined);
+      .catch(() => setCatalog(FALLBACK_ACTIONS));
   }, []);
 
   // 音频与播放状态同步
@@ -461,32 +469,6 @@ export const VirtualStage: React.FC = () => {
       last = now;
       applyLive2D();
       const model = modelRef.current;
-      if (model && now % 500 < 20) {
-        const core = (model.internalModel as unknown as { coreModel?: { getParameterValueById?: (id: string) => number; _parameterIds?: string[] } })
-          ?.coreModel;
-        const read = (id: string) => {
-          try {
-            return core?.getParameterValueById?.(id)?.toFixed?.(2) ?? "n/a";
-          } catch {
-            return "err";
-          }
-        };
-        const ids = core?._parameterIds ?? [];
-        setDiagnostics(
-          "动作库 " +
-            Object.keys(catalog).length +
-            "｜模型参数 " +
-            ids.length +
-            "｜AngleY " +
-            read("ParamAngleY") +
-            "｜EyeL " +
-            read("ParamEyeLOpen") +
-            "｜Mouth " +
-            read("ParamMouthOpenY") +
-            "｜试演 " +
-            (forceActionRef.current ? "是" : "否"),
-        );
-      }
       if (model && typeof model.update === "function") {
         try {
           model.update(deltaMs);
@@ -550,7 +532,6 @@ export const VirtualStage: React.FC = () => {
           </select>
           <span className="text-neutral-500">状态：{stageStatus}</span>
           {debugInfo && <span className="text-neutral-600">{debugInfo}</span>}
-          {diagnostics && <span className="text-amber-500">{diagnostics}</span>}
         </div>
         <div className="flex items-center gap-3">
           <span>情绪：{emotionLabel}</span>
