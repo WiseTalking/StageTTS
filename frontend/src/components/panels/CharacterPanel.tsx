@@ -825,6 +825,8 @@ export function CharacterPanel({ script }: { script: ProjectScript }) {
       className="min-w-0 space-y-2.5 p-3 text-secondary"
       disabled={isLoading || pipelineRunning}
     >
+      <CharacterWall script={script} active={speaker ?? ""} onSelect={setSpeakerKey} />
+
       <form
         className="flex gap-1"
         onSubmit={(e) => {
@@ -994,6 +996,62 @@ const ReferenceLibrary: React.FC<{ projectId: string; speaker: string }> = ({ pr
           </div>
         ))}
       </div>
+    </div>
+  );
+};
+
+/** 角色卡片墙：一眼看到所有角色的形象、颜色、参考音与权重状态，点击切换编辑对象。 */
+const CharacterWall: React.FC<{
+  script: ProjectScript;
+  active: string;
+  onSelect: (speaker: string) => void;
+}> = ({ script, active, onSelect }) => {
+  const entries = Object.entries(script.characters);
+  if (!entries.length) {
+    return null;
+  }
+  return (
+    <div className="grid grid-cols-2 gap-1.5">
+      {entries.map(([speaker, character]) => {
+        const refs = Object.values(character.emotion_refs ?? {}).filter((ref) => ref?.wav);
+        const model = LIVE2D_MODELS.find((item) => item.url === character.avatar?.model_url);
+        const hasWeights = Boolean(character.gpt_weights || character.sovits_weights);
+        const isActive = speaker === active;
+        return (
+          <button
+            key={speaker}
+            type="button"
+            onClick={() => onSelect(speaker)}
+            title={speaker}
+            className={
+              "flex min-w-0 flex-col gap-1 rounded border px-2 py-1.5 text-left transition-colors " +
+              (isActive
+                ? "border-sky-500/60 bg-sky-500/10"
+                : "border-white/10 bg-white/[0.03] hover:bg-white/[0.06]")
+            }
+          >
+            <div className="flex items-center gap-1.5">
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: character.color || "#3b82f6" }}
+              />
+              <span className="min-w-0 flex-1 truncate text-[11px] text-neutral-200">
+                {character.display_name || speaker}
+              </span>
+              {hasWeights && (
+                <span className="shrink-0 rounded bg-emerald-500/20 px-1 text-[9px] text-emerald-300">权重</span>
+              )}
+            </div>
+            <div className="flex items-center gap-1 text-[9px] text-neutral-500">
+              <span className="truncate">{model ? model.label.split("（")[0] : "未绑定形象"}</span>
+            </div>
+            <div className="flex items-center gap-2 text-[9px] text-neutral-500">
+              <span>{refs.length} 参考音</span>
+              <span className="truncate">{speaker.split("_").pop()}</span>
+            </div>
+          </button>
+        );
+      })}
     </div>
   );
 };
