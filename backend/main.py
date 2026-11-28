@@ -1077,7 +1077,7 @@ def upload_character_avatar_image(
         character.avatar = AvatarConfig(
             type=avatar.type if avatar else "live2d",
             model_url=avatar.model_url if avatar else "",
-            image_url=f"/workspace/{safe_id}/characters/{target.name}",
+            image_url=f"/workspace/{safe_id}/characters/{target.name}?v={int(time.time())}",
         )
         save_project_script(script)
         return {"script": script.model_dump(mode="json")}
