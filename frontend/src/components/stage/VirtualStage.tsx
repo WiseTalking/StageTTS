@@ -3,6 +3,7 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchAvatarCatalog, fetchAvatarCues, type AvatarCuesResponse } from "../../services/avatarApi";
 import { LIVE2D_MODELS } from "../../lib/live2dModels";
+import { VrmStage } from "./VrmStage";
 import { fetchAvatarModels } from "../../services/avatarApi";
 import { useProjectStore } from "../../store/useProjectStore";
 import type { AvatarActionCue } from "../../types/stage";
@@ -620,8 +621,13 @@ export const VirtualStage: React.FC = () => {
     }
   }, [motionsOff, modelLoaded]);
 
+  const isVrmModel = modelUrl.toLowerCase().endsWith(".vrm");
+
   // 加载 Live2D 模型
   useEffect(() => {
+    if (isVrmModel) {
+      return;
+    }
     if (!runtimeReady || !modelUrl || !canvasRef.current) {
       return;
     }
@@ -925,9 +931,13 @@ export const VirtualStage: React.FC = () => {
       </div>
 
       <div className="relative flex-1 overflow-hidden">
-        <div ref={canvasRef} className="absolute inset-0" />
+        {isVrmModel ? (
+          <VrmStage modelUrl={modelUrl} cue={cue} mouth={mouth} />
+        ) : (
+          <div ref={canvasRef} className="absolute inset-0" />
+        )}
 
-        {!modelLoaded && (
+        {!modelLoaded && !isVrmModel && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
             <div
               className="relative flex h-40 w-40 items-center justify-center rounded-full border border-white/10"

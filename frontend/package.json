@@ -14,7 +14,9 @@
     "gen:api": "openapi-typescript http://127.0.0.1:8000/openapi.json -o src/types/api.generated.ts"
   },
   "dependencies": {
+    "@pixiv/three-vrm": "^3.6.0",
     "@tanstack/react-query": "^5.62.0",
+    "@types/three": "^0.169.0",
     "@xyflow/react": "^12.3.6",
     "lucide-react": "^0.469.0",
     "openapi-fetch": "^0.13.4",
@@ -22,6 +24,7 @@
     "pixi.js": "^7.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "three": "^0.169.0",
     "wavesurfer.js": "^7.8.0",
     "zustand": "^4.5.0"
   },
