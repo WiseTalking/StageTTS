@@ -961,26 +961,17 @@ def list_avatar_models() -> dict:
         for folder in sorted(root.iterdir()):
             if not folder.is_dir():
                 continue
-            entries = (
-                sorted(folder.glob("*.model3.json"))
-                or sorted(folder.glob("*.model.json"))
-                or sorted(folder.glob("*.vrm"))
-            )
+            entries = sorted(folder.glob("*.model3.json")) or sorted(folder.glob("*.model.json"))
             if not entries:
                 continue
             entry = entries[0]
-            is_vrm = entry.suffix.lower() == ".vrm"
             total = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
             items.append(
                 {
                     "id": folder.name,
                     "label": folder.name,
                     "url": f"/assets/models/{folder.name}/{entry.name}",
-                    "format": (
-                        "vrm"
-                        if is_vrm
-                        else ("cubism4" if entry.name.endswith(".model3.json") else "cubism2")
-                    ),
+                    "format": "cubism4" if entry.name.endswith(".model3.json") else "cubism2",
                     "size_mb": round(total / 1024 / 1024, 1),
                 }
             )
