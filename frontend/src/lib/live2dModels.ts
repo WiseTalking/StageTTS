@@ -22,11 +22,7 @@ export const LIVE2D_MODELS: Live2DModelOption[] = [
     url: "/assets/models/Rice/Rice.model3.json",
     note: "96 参数，双臂 + 手部灯光",
   },
-  {
-    label: "Natori",
-    url: "/assets/models/Natori/Natori.model3.json",
-    note: "多段手臂骨骼，男性形象",
-  },
+
 
   {
     label: "abeikelongbi_3",
