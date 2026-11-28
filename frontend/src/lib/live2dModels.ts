@@ -16,11 +16,7 @@ export const LIVE2D_MODELS: Live2DModelOption[] = [
     url: "/assets/models/Hiyori/Hiyori.model3.json",
     note: "70 参数，双臂 + 手部",
   },
-  {
-    label: "Ren",
-    url: "/assets/models/ren/Ren.model3.json",
-    note: "73 参数，双臂三段",
-  },
+
   {
     label: "Rice",
     url: "/assets/models/Rice/Rice.model3.json",
