@@ -3,6 +3,7 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchAvatarCatalog, fetchAvatarCues, type AvatarCuesResponse } from "../../services/avatarApi";
 import { LIVE2D_MODELS } from "../../lib/live2dModels";
+import { fetchAvatarModels } from "../../services/avatarApi";
 import { useProjectStore } from "../../store/useProjectStore";
 import type { AvatarActionCue } from "../../types/stage";
 
@@ -320,6 +321,7 @@ export const VirtualStage: React.FC = () => {
   const mouthTestRef = useRef(false);
   const [liveInfo, setLiveInfo] = useState("");
   const [zoom, setZoom] = useState(1.15);
+  const [availableModels, setAvailableModels] = useState(LIVE2D_MODELS);
   const zoomRef = useRef(1.15);
   const lastCueKeyRef = useRef<string>("");
   const expressionRef = useRef<string[]>([]);
@@ -420,6 +422,21 @@ export const VirtualStage: React.FC = () => {
 
   useEffect(() => {
     void loadLive2DRuntime().then((ok) => setRuntimeReady(ok));
+  }, []);
+
+  useEffect(() => {
+    fetchAvatarModels()
+      .then((models) => {
+        const mapped = models.map((item) => ({
+          label: item.id,
+          url: item.url,
+          note: item.size_mb + " MB",
+        }));
+        if (mapped.length) {
+          setAvailableModels(mapped);
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -635,16 +652,28 @@ export const VirtualStage: React.FC = () => {
         const app = pixiRef.current;
         if (modelRef.current) {
           const previous = modelRef.current;
+          modelRef.current = null;
           const handler = (previous as unknown as { __stageHandler?: () => void }).__stageHandler;
           const internalPrevious = previous.internalModel as unknown as
             | { off?: (event: string, cb: () => void) => void }
             | undefined;
-          if (handler && internalPrevious && typeof internalPrevious.off === "function") {
-            internalPrevious.off("beforeModelUpdate", handler);
+          try {
+            if (handler && internalPrevious && typeof internalPrevious.off === "function") {
+              internalPrevious.off("beforeModelUpdate", handler);
+            }
+          } catch {
+            /* 旧模型的钩子解绑失败不影响切换 */
           }
-          app.stage.removeChild(previous);
-          previous.destroy();
-          modelRef.current = null;
+          try {
+            app.stage.removeChild(previous);
+          } catch {
+            /* 已不在舞台上也忽略 */
+          }
+          try {
+            previous.destroy();
+          } catch (err) {
+            console.warn("[stage] destroy previous model failed", err);
+          }
         }
         setStageStatus("加载模型");
         const Live2DModel = live2dModule.Live2DModel;
@@ -661,6 +690,10 @@ export const VirtualStage: React.FC = () => {
           model.scale.set(scale);
           model.position.set(width / 2, height / 2 + height * 0.06);
         };
+        const aspect = model.height / Math.max(1, model.width);
+        const autoZoom = aspect > 1.6 ? 1.0 : aspect > 1.1 ? 1.2 : 1.45;
+        setZoom(autoZoom);
+        zoomRef.current = autoZoom;
         fit();
         app.stage.addChild(model);
         (model as unknown as { autoUpdate: boolean }).autoUpdate = false;
@@ -736,7 +769,7 @@ export const VirtualStage: React.FC = () => {
             Math.round(model.height),
         );
         // Mark 等模型参数很少（42 个），没有头部/表情绑定，自动换到参数完整的样例
-        const richModel = DEFAULT_MODELS[0].url;
+        const richModel = availableModels[0]?.url ?? DEFAULT_MODELS[0].url;
         if (params.length > 0 && params.length < 60 && modelUrl !== richModel) {
           if (projectId) {
             window.localStorage.setItem(`stage-model-v2:${projectId}`, richModel);
@@ -747,9 +780,12 @@ export const VirtualStage: React.FC = () => {
           return;
         }
       } catch (err) {
+        console.error("[stage] model load failed", err);
         setModelLoaded(false);
         setStageStatus("加载失败");
-        setModelError(err instanceof Error ? err.message : "模型加载失败");
+        const detail =
+          err instanceof Error ? (err.stack ? err.message + " @ " + (err.stack.split("\n")[1] || "").trim() : err.message) : "模型加载失败";
+        setModelError(detail);
       }
     };
     void boot();
@@ -868,12 +904,12 @@ export const VirtualStage: React.FC = () => {
             }}
             className="h-5 rounded border border-[#2a2a2a] bg-[#151515] px-1 text-[10px] text-neutral-300 outline-none"
           >
-            {DEFAULT_MODELS.map((item) => (
+            {availableModels.map((item) => (
               <option key={item.url} value={item.url}>
                 {item.label}
               </option>
             ))}
-            {modelUrl && !DEFAULT_MODELS.some((item) => item.url === modelUrl) && (
+            {modelUrl && !availableModels.some((item) => item.url === modelUrl) && (
               <option value={modelUrl}>自定义模型</option>
             )}
           </select>

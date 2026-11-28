@@ -1,4 +1,4 @@
-/** 内置的免费 Live2D 样例模型（Free Material License，可本地/教学使用）。 */
+/** 内置的免费 Live2D 模型（Free Material License / 公开免费素材，仅本地与教学使用）。 */
 export interface Live2DModelOption {
   label: string;
   url: string;
@@ -7,39 +7,39 @@ export interface Live2DModelOption {
 
 export const LIVE2D_MODELS: Live2DModelOption[] = [
   {
-    label: "Mao（官方样例·双臂全身）",
+    label: "Mao",
     url: "/assets/models/mao/Mao.model3.json",
-    note: "132 参数，含双臂三段与手腕，挥手/鼓掌/指向都能表现",
+    note: "132 参数，双臂三段 + 手腕，动作最完整",
   },
   {
-    label: "hibiki（官方样例·全身）",
-    url: "/assets/models/hibiki/hibiki.model3.json",
-    note: "25 参数，只有单臂，肢体表现有限",
-  },
-  {
-    label: "Hiyori（官方样例·双臂）",
+    label: "Hiyori",
     url: "/assets/models/Hiyori/Hiyori.model3.json",
-    note: "70 参数，含双臂与手部",
+    note: "70 参数，双臂 + 手部",
   },
   {
-    label: "Haru（官方样例）",
-    url: "/assets/models/Haru/Haru.model3.json",
-    note: "表情完整，手臂参数存在但绑定较弱",
+    label: "Ren",
+    url: "/assets/models/ren/Ren.model3.json",
+    note: "73 参数，双臂三段",
   },
   {
-    label: "Natori（官方样例·男）",
-    url: "/assets/models/Natori/Natori.model3.json",
-    note: "96 参数，多段手臂骨骼",
-  },
-  {
-    label: "Rice（官方样例）",
+    label: "Rice",
     url: "/assets/models/Rice/Rice.model3.json",
-    note: "96 参数，非人类形象",
+    note: "96 参数，双臂 + 手部灯光",
   },
   {
-    label: "Mark（官方样例·男）",
-    url: "/assets/models/Mark/Mark.model3.json",
-    note: "轻量，参数少，只适合口型测试",
+    label: "Natori",
+    url: "/assets/models/Natori/Natori.model3.json",
+    note: "多段手臂骨骼，男性形象",
+  },
+  {
+    label: "Haru",
+    url: "/assets/models/Haru/Haru.model3.json",
+    note: "经典样例，含手臂与表情",
+  },
+  {
+    label: "abeikelongbi_3",
+    url: "/assets/models/abeikelongbi_3/abeikelongbi_3.model3.json",
+    note: "多段手臂（29 个手臂参数），体量较大",
   },
 ];
 
