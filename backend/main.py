@@ -49,6 +49,7 @@ from backend.agent.tools import (
     synthesize_project,
 )
 from backend.schemas import (
+    AvatarConfig,
     AgentAutoQaRequest,
     AgentChatRequest,
     AgentChatResponse,
@@ -123,6 +124,14 @@ async def _app_lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Run lightweight cache cleanup on backend startup without blocking readiness."""
     try:
         cleanup_stage_caches()
+    except Exception:
+        pass
+    try:
+        from backend.services import job_store
+
+        stale = job_store.mark_interrupted()
+        if stale:
+            print(f"[startup] marked {stale} interrupted job(s)")
     except Exception:
         pass
     yield
@@ -1043,3 +1052,76 @@ def list_character_refs(project_id: str, speaker: str) -> dict:
         "weighted": bool(character.gpt_weights or character.sovits_weights),
         "refs": items,
     }
+
+@app.post("/api/projects/{project_id}/characters/{speaker}/avatar-image")
+def upload_character_avatar_image(
+    project_id: str,
+    speaker: str,
+    file: UploadFile = File(...),
+) -> dict:
+    """上传角色立绘/头像，写入 workspace/{pid}/characters/{speaker}.<ext>。"""
+    safe_id = _validate_project_id(project_id)
+    with project_task_guard(safe_id):
+        script = load_project_script(safe_id)
+        if speaker not in script.characters:
+            raise FileNotFoundError("角色不存在")
+        suffix = Path(file.filename or "avatar.png").suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+            raise ValueError("头像仅支持 png / jpg / webp")
+        target_dir = config.WORKSPACE_DIR / safe_id / "characters"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target = target_dir / f"{speaker}{suffix}"
+        target.write_bytes(file.file.read())
+        character = script.characters[speaker]
+        avatar = character.avatar
+        character.avatar = AvatarConfig(
+            type=avatar.type if avatar else "live2d",
+            model_url=avatar.model_url if avatar else "",
+            image_url=f"/workspace/{safe_id}/characters/{target.name}",
+        )
+        save_project_script(script)
+        return {"script": script.model_dump(mode="json")}
+
+@app.middleware("http")
+async def _record_jobs(request, call_next):
+    """把关键长任务的开始/结束写入 SQLite，便于重启后查看与重试。"""
+    path = request.url.path
+    watched = (
+        ("/parse", "parse"),
+        ("/translate", "translate"),
+        ("/synthesize", "synthesize"),
+        ("/render", "render"),
+    )
+    kind = None
+    if request.method == "POST":
+        for suffix, name in watched:
+            if path.endswith(suffix):
+                kind = name
+                break
+    if kind is None:
+        return await call_next(request)
+
+    from backend.services import job_store
+
+    parts = [p for p in path.split("/") if p]
+    project_id = ""
+    if "projects" in parts:
+        index = parts.index("projects")
+        if index + 1 < len(parts):
+            project_id = parts[index + 1]
+    job_id = job_store.record_start(project_id, kind, path)
+    try:
+        response = await call_next(request)
+    except Exception as exc:  # noqa: BLE001 - 记录后继续抛出
+        job_store.record_finish(job_id, "error", str(exc))
+        raise
+    status = "done" if 200 <= response.status_code < 300 else "error"
+    job_store.record_finish(job_id, status, f"HTTP {response.status_code}")
+    return response
+
+
+@app.get("/api/jobs")
+def get_jobs(project_id: str | None = None, limit: int = 50) -> dict:
+    from backend.services import job_store
+
+    return {"jobs": job_store.list_jobs(project_id, limit)}

@@ -58,7 +58,8 @@ class AvatarConfig(BaseModel):
     """虚拟舞台角色形象配置（模式 B）。"""
 
     type: AvatarType = Field(description="虚拟形象渲染类型：live2d 或 vrm")
-    model_url: str = Field(description="模型入口文件 URL（如 .model3.json 或 .vrm）")
+    model_url: str = Field(default="", description="模型入口文件 URL（如 .model3.json 或 .vrm）")
+    image_url: Optional[str] = Field(default=None, description="立绘/头像缩略图 URL")
 
 
 class CharacterConfig(BaseModel):

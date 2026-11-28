@@ -699,6 +699,8 @@ export interface components {
              * @description 模型入口文件 URL（如 .model3.json 或 .vrm）
              */
             model_url: string;
+            /** Image Url @description 立绘/头像缩略图 URL */
+            image_url?: string | null;
         };
         /** Body_upload_project_media_api_projects_upload_post */
         Body_upload_project_media_api_projects_upload_post: {

@@ -6,8 +6,8 @@ $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $root
 
 Write-Host '[1/3] kill existing backend processes (tree)'
-$targets = Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
-    Where-Object { $_.CommandLine -match 'uvicorn backend\.main:app' }
+$targets = Get-CimInstance Win32_Process |
+    Where-Object { $_.CommandLine -match 'uvicorn(\.exe)? .*backend\.main:app|uvicorn backend\.main:app' }
 foreach ($proc in $targets) {
     & taskkill /PID $proc.ProcessId /T /F | Out-Null
     Write-Host ("  killed {0}" -f $proc.ProcessId)

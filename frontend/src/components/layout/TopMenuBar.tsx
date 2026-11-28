@@ -17,6 +17,7 @@ import { useProjectStore } from "../../store/useProjectStore";
 import { useWorkflowStore } from "../../store/useWorkflowStore";
 import { type WorkspacePreset, pipelineNodeHint, pipelineStartForNode } from "../../types/workflow";
 import { CharacterWallPanel } from "../panels/CharacterWallPanel";
+import { JobsPanel } from "../panels/JobsPanel";
 import { SettingsPage } from "../SettingsPage";
 import { PipelineRunControls } from "../workflow/PipelineRunControls";
 
@@ -65,6 +66,7 @@ export const TopMenuBar: React.FC = () => {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wallOpen, setWallOpen] = useState(false);
+  const [jobsOpen, setJobsOpen] = useState(false);
   const [actionToast, setActionToast] = useState<string | null>(null);
   const previewMode = useProjectStore((s) => s.previewMode);
   const setPreviewMode = useProjectStore((s) => s.setPreviewMode);
@@ -244,6 +246,15 @@ export const TopMenuBar: React.FC = () => {
 
       <button
         type="button"
+        onClick={() => setJobsOpen(true)}
+        title="任务历史（重启后仍保留）"
+        className="flex h-6 items-center gap-1.5 rounded-[4px] bg-[#1a1a1a] px-2.5 text-[12px] font-medium text-secondary transition-colors hover:text-primary"
+      >
+        <span>任务</span>
+      </button>
+
+      <button
+        type="button"
         onClick={() => setWallOpen(true)}
         title="角色墙：总览角色形象、参考音与出场片段"
         className="flex h-6 items-center gap-1.5 rounded-[4px] bg-[#1a1a1a] px-2.5 text-[12px] font-medium text-secondary transition-colors hover:text-primary"
@@ -342,6 +353,7 @@ export const TopMenuBar: React.FC = () => {
     <>
       {header}
       {wallOpen && <CharacterWallPanel onClose={() => setWallOpen(false)} />}
+      {jobsOpen && <JobsPanel onClose={() => setJobsOpen(false)} />}
     </>
   );
 };
