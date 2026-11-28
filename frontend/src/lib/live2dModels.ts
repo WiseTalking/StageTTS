@@ -27,11 +27,7 @@ export const LIVE2D_MODELS: Live2DModelOption[] = [
     url: "/assets/models/Natori/Natori.model3.json",
     note: "多段手臂骨骼，男性形象",
   },
-  {
-    label: "Haru",
-    url: "/assets/models/Haru/Haru.model3.json",
-    note: "经典样例，含手臂与表情",
-  },
+
   {
     label: "abeikelongbi_3",
     url: "/assets/models/abeikelongbi_3/abeikelongbi_3.model3.json",
