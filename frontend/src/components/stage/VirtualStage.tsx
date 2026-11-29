@@ -483,6 +483,8 @@ export const VirtualStage: React.FC = () => {
 
   const cueRef = useRef<AvatarActionCue | null>(null);
   const baseScaleRef = useRef(1);
+  const blinkRef = useRef({ next: 2 + Math.random() * 3, value: 0 });
+  const mouthSmoothedRef = useRef(0);
   const cueText = cue
     ? (script?.segments.find((segment) => segment.id === cue.segment_id)?.target_text ?? "")
     : "";
@@ -521,9 +523,14 @@ export const VirtualStage: React.FC = () => {
       }
     }
     const frame = forcedActive ? null : cueRef.current;
-    const mouthValue = mouthTestRef.current
+    const rawMouth = mouthTestRef.current
       ? 0.5 + 0.5 * Math.sin(performance.now() / 90)
       : mouthRef.current;
+    // 口型平滑：起音快、收音慢，避免逐帧抖动
+    const previousMouth = mouthSmoothedRef.current;
+    const smoothing = rawMouth > previousMouth ? 0.55 : 0.22;
+    const mouthValue = previousMouth + (rawMouth - previousMouth) * smoothing;
+    mouthSmoothedRef.current = mouthValue;
     const time = timeRef.current;
     if (frame) {
       for (const [name, value] of Object.entries(frame.params)) {
@@ -555,7 +562,34 @@ export const VirtualStage: React.FC = () => {
           core.setParameterValueById(id, mouthValue * (core.getParameterMaximumValue?.(id) ?? 1), 1);
         }
       } else {
-        const mouthId = resolveParam("ParamMouthOpenY");
+        // 自动眨眼（动作显式控制眼睛时让位给动作）
+      const actionControlsEyes = Boolean(
+        frame && ("ParamEyeLOpen" in frame.action_params || "ParamEyeLOpen" in frame.params),
+      );
+      if (!actionControlsEyes) {
+        const now = performance.now();
+        const blink = blinkRef.current;
+        if (now >= blink.next) {
+          blink.value = 1;
+          blink.next = now + 2200 + Math.random() * 3200;
+          window.setTimeout(() => {
+            blinkRef.current.value = 0;
+          }, 90);
+        }
+        const openL = resolveParam("ParamEyeLOpen");
+        const openR = resolveParam("ParamEyeROpen");
+        if (openL) {
+          try {
+            core.setParameterValueById(openL, 1 - blink.value, 1);
+            if (openR) {
+              core.setParameterValueById(openR, 1 - blink.value, 1);
+            }
+          } catch {
+            /* 无此参数 */
+          }
+        }
+      }
+      const mouthId = resolveParam("ParamMouthOpenY");
         if (mouthId) {
           core.setParameterValueById(mouthId, mouthValue, 1);
         } else {
@@ -827,6 +861,12 @@ export const VirtualStage: React.FC = () => {
             const expressionName = pickCandidate(EMOTION_EXPRESSION_CANDIDATES[activeCue.emotion], expressionRef.current);
             if (expressionName) {
               liveModelForCue.expression(expressionName);
+            } else {
+              try {
+                liveModelForCue.internalModel?.expressionManager?.resetExpression?.();
+              } catch {
+                /* 忽略 */
+              }
             }
           } catch {
             /* 忽略 */
