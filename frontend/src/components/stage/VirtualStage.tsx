@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchAvatarCatalog, fetchAvatarCues, type AvatarCuesResponse } from "../../services/avatarApi";
 import { LIVE2D_MODELS } from "../../lib/live2dModels";
 import { fetchAvatarModels } from "../../services/avatarApi";
+import { buildVisemeTrack } from "../../lib/visemes";
 import { useProjectStore } from "../../store/useProjectStore";
 import { TimelineAudio, useDubClips } from "../TimelineAudio";
 import type { AvatarActionCue } from "../../types/stage";
@@ -485,9 +486,27 @@ export const VirtualStage: React.FC = () => {
   const baseScaleRef = useRef(1);
   const blinkRef = useRef({ next: 2 + Math.random() * 3, value: 0 });
   const mouthSmoothedRef = useRef(0);
+
+
   const cueText = cue
     ? (script?.segments.find((segment) => segment.id === cue.segment_id)?.target_text ?? "")
     : "";
+
+  const visemeTrackRef = useRef<Array<{ open: number; form: number }> | null>(null);
+  const visemeCueKeyRef = useRef("");
+  useEffect(() => {
+    const currentCue = cue;
+    if (!currentCue || !currentCue.mouth?.length || !cueText) {
+      visemeTrackRef.current = null;
+      return;
+    }
+    const key = String(currentCue.segment_id) + ":" + cueText.length;
+    if (visemeCueKeyRef.current === key) {
+      return;
+    }
+    visemeCueKeyRef.current = key;
+    visemeTrackRef.current = buildVisemeTrack(cueText, currentCue.mouth, currentCue.mouth_fps || 25);
+  }, [cue, cueText]);
   const mouthRef = useRef(0);
   const paramResolverRef = useRef<(canonical: string) => string | null>(() => null);
   const lipSyncIdsRef = useRef<string[]>([]);
@@ -555,6 +574,44 @@ export const VirtualStage: React.FC = () => {
         }
       }
     }
+    // 自动眨眼（动作显式控制眼睛时让位）
+    const actionControlsEyes = Boolean(
+      frame && ("ParamEyeLOpen" in frame.action_params || "ParamEyeLOpen" in frame.params),
+    );
+    if (!actionControlsEyes) {
+      const nowTs = performance.now();
+      const blink = blinkRef.current;
+      if (nowTs >= blink.next) {
+        blink.value = 1;
+        blink.next = nowTs + 2200 + Math.random() * 3200;
+        window.setTimeout(() => {
+          blinkRef.current.value = 0;
+        }, 90);
+      }
+      const openL = resolveParam("ParamEyeLOpen");
+      const openR = resolveParam("ParamEyeROpen");
+      if (openL) {
+        try {
+          core.setParameterValueById(openL, 1 - blink.value, 1);
+          if (openR) {
+            core.setParameterValueById(openR, 1 - blink.value, 1);
+          }
+        } catch {
+          /* 无此参数 */
+        }
+      }
+    }
+
+    const visemeTrack = visemeTrackRef.current;
+    const visemeFrame = visemeTrack && cue
+      ? visemeTrack[
+          Math.min(
+            visemeTrack.length - 1,
+            Math.max(0, Math.floor((time - cue.start) * (cue.mouth_fps || 25))),
+          )
+        ]
+      : null;
+
     try {
       const lipIds = lipSyncIdsRef.current;
       if (lipIds.length) {
@@ -562,41 +619,14 @@ export const VirtualStage: React.FC = () => {
           core.setParameterValueById(id, mouthValue * (core.getParameterMaximumValue?.(id) ?? 1), 1);
         }
       } else {
-        // 自动眨眼（动作显式控制眼睛时让位给动作）
-      const actionControlsEyes = Boolean(
-        frame && ("ParamEyeLOpen" in frame.action_params || "ParamEyeLOpen" in frame.params),
-      );
-      if (!actionControlsEyes) {
-        const now = performance.now();
-        const blink = blinkRef.current;
-        if (now >= blink.next) {
-          blink.value = 1;
-          blink.next = now + 2200 + Math.random() * 3200;
-          window.setTimeout(() => {
-            blinkRef.current.value = 0;
-          }, 90);
-        }
-        const openL = resolveParam("ParamEyeLOpen");
-        const openR = resolveParam("ParamEyeROpen");
-        if (openL) {
-          try {
-            core.setParameterValueById(openL, 1 - blink.value, 1);
-            if (openR) {
-              core.setParameterValueById(openR, 1 - blink.value, 1);
-            }
-          } catch {
-            /* 无此参数 */
-          }
-        }
-      }
-      const mouthId = resolveParam("ParamMouthOpenY");
+        const mouthId = resolveParam("ParamMouthOpenY");
         if (mouthId) {
-          core.setParameterValueById(mouthId, mouthValue, 1);
+          core.setParameterValueById(mouthId, mouthValue * (visemeFrame ? visemeFrame.open : 1), 1);
         } else {
           const upId = resolveParam("ParamMouthUp");
           const downId = resolveParam("ParamMouthDown");
           if (upId) {
-            core.setParameterValueById(upId, mouthValue, 1);
+            core.setParameterValueById(upId, mouthValue * (visemeFrame ? visemeFrame.open : 1), 1);
           }
           if (downId) {
             core.setParameterValueById(downId, mouthValue * 0.6, 1);
@@ -638,7 +668,7 @@ export const VirtualStage: React.FC = () => {
       try {
         const formId = resolveParam("ParamMouthForm");
         if (formId) {
-          core.setParameterValueById(formId, 0.2 + mouthValue * 0.4, 1);
+          core.setParameterValueById(formId, visemeFrame ? visemeFrame.form : 0.2 + mouthValue * 0.4, 1);
         }
       } catch {
         /* 无此参数 */
