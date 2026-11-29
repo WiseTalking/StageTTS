@@ -575,9 +575,9 @@ export const VirtualStage: React.FC = () => {
       }
     }
     // 自动眨眼（动作显式控制眼睛时让位）
-    const actionControlsEyes = Boolean(
-      frame && ("ParamEyeLOpen" in frame.action_params || "ParamEyeLOpen" in frame.params),
-    );
+    // 只有动作轨道显式控眼时才让位；情绪里的眼睛开合要保留，眨眼乘在其上
+    const actionControlsEyes = Boolean(frame && "ParamEyeLOpen" in frame.action_params);
+    const emotionEyeOpen = frame ? Number(frame.params.ParamEyeLOpen ?? 1) : 1;
     if (!actionControlsEyes) {
       const nowTs = performance.now();
       const blink = blinkRef.current;
@@ -592,9 +592,10 @@ export const VirtualStage: React.FC = () => {
       const openR = resolveParam("ParamEyeROpen");
       if (openL) {
         try {
-          core.setParameterValueById(openL, 1 - blink.value, 1);
+          const openness = Math.max(0, emotionEyeOpen * (1 - blink.value));
+          core.setParameterValueById(openL, openness, 1);
           if (openR) {
-            core.setParameterValueById(openR, 1 - blink.value, 1);
+            core.setParameterValueById(openR, openness, 1);
           }
         } catch {
           /* 无此参数 */
