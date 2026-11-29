@@ -451,6 +451,10 @@ export const VirtualStage: React.FC = () => {
   }, []);
 
   const cueRef = useRef<AvatarActionCue | null>(null);
+  const baseScaleRef = useRef(1);
+  const cueText = cue
+    ? (script?.segments.find((segment) => segment.id === cue.segment_id)?.target_text ?? "")
+    : "";
   const mouthRef = useRef(0);
   const paramResolverRef = useRef<(canonical: string) => string | null>(() => null);
   const lipSyncIdsRef = useRef<string[]>([]);
@@ -660,6 +664,7 @@ export const VirtualStage: React.FC = () => {
           const height = app.renderer.height / (app.renderer.resolution || 1);
           const scale = Math.min(width / model.width, height / model.height) * zoomRef.current;
           model.scale.set(scale);
+          baseScaleRef.current = scale;
           model.position.set(width / 2, height / 2 + height * 0.06);
         };
         const aspect = model.height / Math.max(1, model.width);
@@ -775,6 +780,11 @@ export const VirtualStage: React.FC = () => {
       const deltaMs = Math.min(100, Math.max(0, now - last));
       last = now;
       applyLive2D();
+      const liveModelForBreath = modelRef.current;
+      if (liveModelForBreath && baseScaleRef.current) {
+        const t = performance.now() / 1000;
+        liveModelForBreath.scale.set(baseScaleRef.current * (1 + Math.sin(t * 0.6) * 0.006));
+      }
       // 句切换时触发一次模型自带动作/表情（原生动画优先，参数轨道作为兜底）
       const activeCue = cueRef.current;
       const liveModelForCue = modelRef.current;
@@ -897,6 +907,27 @@ export const VirtualStage: React.FC = () => {
       </div>
 
       <div className="relative flex-1 overflow-hidden">
+        {/* 舞台背景：聚光渐变 + 地台 + 暗角 */}
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(60% 55% at 50% 42%, rgba(255,255,255,0.07) 0%, rgba(10,12,18,0) 62%)," +
+              "linear-gradient(180deg, #0b0f17 0%, #0d1119 55%, #07090d 100%)",
+          }}
+        />
+        <div
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-[50%]"
+          style={{
+            bottom: "6%",
+            width: "46%",
+            height: "9%",
+            background: "radial-gradient(closest-side, rgba(0,0,0,0.55), rgba(0,0,0,0))",
+            filter: "blur(6px)",
+          }}
+        />
+        <div className="pointer-events-none absolute inset-0" style={{ boxShadow: "inset 0 0 120px 40px rgba(0,0,0,0.55)" }} />
+
         <div ref={canvasRef} className="absolute inset-0" />
 
         {!modelLoaded && (
@@ -966,6 +997,17 @@ export const VirtualStage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {cueText && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-12 flex justify-center px-8">
+          <div
+            className="max-w-[75%] rounded-lg border border-white/10 px-3 py-1.5 text-center text-[13px] leading-relaxed text-neutral-100"
+            style={{ background: "rgba(8,10,14,0.72)", textShadow: "0 1px 2px rgba(0,0,0,0.8)" }}
+          >
+            {cueText}
+          </div>
+        </div>
+      )}
 
       <div className="flex h-9 shrink-0 items-center gap-3 border-t border-[#242424] px-3">
         <button
