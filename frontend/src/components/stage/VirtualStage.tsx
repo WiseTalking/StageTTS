@@ -5,6 +5,7 @@ import { fetchAvatarCatalog, fetchAvatarCues, type AvatarCuesResponse } from "..
 import { LIVE2D_MODELS } from "../../lib/live2dModels";
 import { fetchAvatarModels } from "../../services/avatarApi";
 import { useProjectStore } from "../../store/useProjectStore";
+import { TimelineAudio, useDubClips } from "../TimelineAudio";
 import type { AvatarActionCue } from "../../types/stage";
 
 declare global {
@@ -299,10 +300,8 @@ export const VirtualStage: React.FC = () => {
   const setIsPlaying = useProjectStore((s) => s.setIsPlaying);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const pixiRef = useRef<any>(null);
   const modelRef = useRef<any>(null);
-  const syncingRef = useRef(false);
 
   const [cues, setCues] = useState<AvatarCuesResponse | null>(null);
   const [cueError, setCueError] = useState<string | null>(null);
@@ -338,7 +337,7 @@ export const VirtualStage: React.FC = () => {
   forceActionRef.current = forceAction;
 
   const projectId = script?.project_id ?? null;
-  const audioUrl = script?.media.output_video ?? null;
+  const dubClips = useDubClips(currentTime);
 
   const cueList = cues?.cues ?? [];
   const cue = useMemo(() => activeCue(cueList, currentTime), [cueList, currentTime]);
@@ -450,33 +449,6 @@ export const VirtualStage: React.FC = () => {
       })
       .catch(() => setCatalog(FALLBACK_ACTIONS));
   }, []);
-
-  // 音频与播放状态同步
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) {
-      return;
-    }
-    if (isPlaying) {
-      void audio.play().catch(() => undefined);
-    } else {
-      audio.pause();
-    }
-  }, [isPlaying, audioUrl]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || syncingRef.current) {
-      return;
-    }
-    if (Math.abs(audio.currentTime - currentTime) > 0.25) {
-      syncingRef.current = true;
-      audio.currentTime = currentTime;
-      window.setTimeout(() => {
-        syncingRef.current = false;
-      }, 60);
-    }
-  }, [currentTime]);
 
   const cueRef = useRef<AvatarActionCue | null>(null);
   const mouthRef = useRef(0);
@@ -1104,19 +1076,17 @@ export const VirtualStage: React.FC = () => {
         </span>
       </div>
 
-      {audioUrl && (
-        <audio
-          ref={audioRef}
-          src={audioUrl}
-          onTimeUpdate={(event) => {
-            if (!syncingRef.current) {
-              setCurrentTime(event.currentTarget.currentTime);
-            }
-          }}
-          onEnded={() => setIsPlaying(false)}
-          className="hidden"
-        />
-      )}
+      <TimelineAudio
+        clips={dubClips.upcomingClips}
+        time={currentTime}
+        playing={isPlaying}
+        dubMuted={false}
+        vocals={null}
+        muteVocals
+        bgm={null}
+        muteBgm
+        replacesSource={dubClips.replacesSource}
+      />
     </div>
   );
 };
