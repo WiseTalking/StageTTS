@@ -784,6 +784,17 @@ export const VirtualStage: React.FC = () => {
         } catch {
           /* 忽略：没有动作系统也能靠参数驱动 */
         }
+        // 关掉模型自带的眨眼，否则它每帧重置眼睛参数，我们的眨眼看不见
+        try {
+          const internalModelAny = model.internalModel as unknown as {
+            eyeBlink?: unknown;
+            _eyeBlink?: unknown;
+          };
+          internalModelAny.eyeBlink = undefined;
+          internalModelAny._eyeBlink = undefined;
+        } catch {
+          /* 忽略 */
+        }
         // 参数必须在模型每次 update 之前写入，否则会被动作/物理覆盖
         const internal = model.internalModel as unknown as
           | { on?: (event: string, cb: () => void) => void; off?: (event: string, cb: () => void) => void }
