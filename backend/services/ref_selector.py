@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 
 MIN_SECONDS = 3.0
-MAX_SECONDS = 10.0
+MAX_SECONDS = 12.0
 
 
 @functools.lru_cache(maxsize=256)
