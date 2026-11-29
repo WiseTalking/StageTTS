@@ -851,6 +851,14 @@ def synthesize_project_segments(project_id: str, req: SynthesizeRequest) -> Synt
         _ensure_references_ready(safe_id)
     except Exception:
         pass
+    try:
+        from backend.services.prosody import derive_speed_factors
+
+        script = load_project_script(safe_id)
+        if derive_speed_factors(script):
+            save_project_script(script)
+    except Exception:
+        pass
     result = synthesize_project(safe_id, req.segment_ids)
     if req.auto_agent_qa:
         from backend.services.synthesis import _check_duration

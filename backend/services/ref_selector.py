@@ -9,6 +9,8 @@ from typing import Any
 import numpy as np
 
 MIN_SECONDS = 3.0
+
+_LAST_USED: dict[str, str] = {}
 MAX_SECONDS = 10.0
 
 
@@ -114,10 +116,13 @@ def select_reference(
             score += abs(centroid - source_centroid) / max(1.0, source_centroid) * 0.5
         if duration < 4.0:
             score += 0.15
+        if _LAST_USED.get(getattr(segment, "speaker", "")) == str(path):
+            score += 0.35
 
         if best is None or score < best[0]:
             best = (score, ref, path)
 
     if best is None:
         return None
+    _LAST_USED[getattr(segment, "speaker", "")] = str(best[2])
     return best[1], best[2]
