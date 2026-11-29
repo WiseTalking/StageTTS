@@ -671,6 +671,36 @@ async def stream_project_parse_status(project_id: str, request: Request) -> Stre
 
 
 @app.post("/api/projects/{project_id}/parse", response_model=ProjectScript)
+def _schedule_reference_build(project_id: str) -> None:
+    """Kick off reference-audio construction in the background after a parse."""
+    import subprocess
+    import sys
+    import threading
+    from pathlib import Path as _Path
+
+    if not bool(getattr(config, "AUTO_BUILD_REFERENCES", True)):
+        return
+    root = _Path(__file__).resolve().parent.parent
+    scripts = [
+        root / "scripts" / "build_refs_from_lines.py",
+        root / "scripts" / "build_ref_library.py",
+    ]
+
+    def worker() -> None:
+        for script in scripts:
+            if not script.is_file():
+                continue
+            try:
+                subprocess.run(
+                    [sys.executable, str(script), project_id, "--apply"],
+                    cwd=str(root), capture_output=True, text=True, timeout=3600,
+                )
+            except (OSError, subprocess.SubprocessError):
+                continue
+
+    threading.Thread(target=worker, name=f"refs-{project_id}", daemon=True).start()
+
+
 def parse_project_media(project_id: str, req: ParseRequest) -> ProjectScript:
     """启动 env_parse 子进程执行离线解析并生成 script.json（受 GPU 单任务锁保护）。"""
     safe_id = _validate_project_id(project_id)
@@ -693,7 +723,12 @@ def parse_project_media(project_id: str, req: ParseRequest) -> ProjectScript:
             natural_polish=req.natural_polish,
             web_search=req.web_search,
         )
-        return load_project_script(safe_id)
+        script = load_project_script(safe_id)
+        try:
+            _schedule_reference_build(safe_id)
+        except Exception:
+            pass
+        return script
 
 
 class PerformanceAnalysisRequest(BaseModel):

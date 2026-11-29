@@ -356,3 +356,11 @@ def _vocal_polish_enabled() -> bool:
 
 
 TTS_VOCAL_POLISH = _vocal_polish_enabled()
+
+
+AUTO_BUILD_REFERENCES = (os.environ.get("AUTO_BUILD_REFERENCES", "1") or "").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
+}
