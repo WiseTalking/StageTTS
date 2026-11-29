@@ -90,6 +90,27 @@ def _resolve_ref_for_segment(
     has_any_valid_manual = False
     if character:
         refs = character.emotion_refs
+        # 0. 多参考时按“情绪 + 目标语速 + 音色”打分挑选最合适的一条
+        try:
+            from backend.services.ref_selector import select_reference
+
+            vocals = None
+            if getattr(script.media, "vocals_wav", None):
+                try:
+                    vocals = config.resolve_media_path(script.media.vocals_wav)
+                except (ValueError, OSError):
+                    vocals = None
+            picked = select_reference(
+                script=script,
+                character=character,
+                segment=segment,
+                vocals_path=vocals,
+                resolve_path=config.resolve_media_path,
+            )
+            if picked is not None:
+                return picked
+        except Exception:
+            pass
         # 1. Exact emotion ref configured on character takes top priority.
         exact = refs.get(segment.emotion)
         if exact and exact.text.strip() and exact.lang.strip():
@@ -725,6 +746,45 @@ def synthesize_segments_grouped(
                         actual_duration = measure_wav_duration(finished_wav)
                         if actual_duration <= 0:
                             raise RuntimeError("合成音频没有有效时长")
+                        # 自动返工：结果明显短于槽位时，换 neutral 参考再试一次
+                        slot_seconds = max(0.2, float(seg.end) - float(seg.start))
+                        if actual_duration < max(0.25, slot_seconds * 0.3):
+                            retry_ref = None
+                            retry_path = None
+                            neutral = (character.emotion_refs or {}).get("neutral") if character else None
+                            if neutral is not None:
+                                try:
+                                    candidate = config.resolve_media_path(neutral.wav)
+                                    if candidate.is_file():
+                                        retry_ref, retry_path = neutral, candidate
+                                except (ValueError, OSError):
+                                    retry_ref = None
+                            if retry_ref is not None and retry_path is not None:
+                                try:
+                                    _synthesize_single_line(
+                                        session,
+                                        seg,
+                                        retry_ref,
+                                        retry_path,
+                                        raw_wav,
+                                        script.glossary,
+                                        api_url=api_url,
+                                        engine=engine,
+                                        aux_ref_paths=aux_paths,
+                                    )
+                                    finished_wav = apply_gentle_tempo(raw_wav, seg.speed_factor, tmp_dir)
+                                    actual_duration = measure_wav_duration(finished_wav)
+                                except Exception:
+                                    pass
+                            if actual_duration < max(0.25, slot_seconds * 0.3):
+                                seg.keep_original = True
+                                seg.status = "ready"
+                                seg.tts_wav = None
+                                seg.actual_duration = round(slot_seconds, 3)
+                                errors.append(
+                                    f"片段 #{seg.id} 合成结果过短（{actual_duration:.2f}s），已改用原声"
+                                )
+                                continue
                         if require_shorter and seg.actual_duration is not None and actual_duration >= seg.actual_duration:
                             raise RuntimeError("改写后的配音未缩短，保留上一版")
                         if require_longer and seg.actual_duration is not None and actual_duration <= seg.actual_duration:
