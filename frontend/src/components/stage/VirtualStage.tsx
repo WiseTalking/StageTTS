@@ -324,6 +324,12 @@ export const VirtualStage: React.FC = () => {
   const bgVideoRef = useRef<HTMLVideoElement | null>(null);
   const sourceVideoUrl = script?.media.source_video ?? null;
   const [bgMode, setBgMode] = useState<"none" | "video">(sourceVideoUrl ? "video" : "none");
+  const [bgLevel, setBgLevel] = useState(0);
+  const BG_PRESETS = [
+    { label: "弱", blur: 6, brightness: 0.62, scale: 1.05 },
+    { label: "中", blur: 16, brightness: 0.45, scale: 1.1 },
+    { label: "强", blur: 30, brightness: 0.33, scale: 1.14 },
+  ];
   const zoomRef = useRef(1.15);
   const lastCueKeyRef = useRef<string>("");
   const expressionRef = useRef<string[]>([]);
@@ -925,10 +931,20 @@ export const VirtualStage: React.FC = () => {
             onClick={() => setBgMode((value) => (value === "video" ? "none" : "video"))}
             disabled={!sourceVideoUrl}
             className="h-5 rounded bg-[#1a1a1a] px-1.5 text-[10px] text-neutral-400 hover:text-neutral-200 disabled:opacity-40"
-            title="用原片画面做虚化背景"
+            title="用原片画面做背景"
           >
             背景：{bgMode === "video" ? "视频" : "纯色"}
           </button>
+          {bgMode === "video" && sourceVideoUrl && (
+            <button
+              type="button"
+              onClick={() => setBgLevel((value) => (value + 1) % BG_PRESETS.length)}
+              className="h-5 rounded bg-[#1a1a1a] px-1.5 text-[10px] text-neutral-400 hover:text-neutral-200"
+              title="虚化强度"
+            >
+              虚化：{BG_PRESETS[bgLevel].label}
+            </button>
+          )}
           <span className="text-neutral-500">状态：{stageStatus}</span>
           {debugInfo && <span className="text-neutral-600">{debugInfo}</span>}
           {liveInfo && <span className="text-amber-500">{liveInfo}</span>}
@@ -958,7 +974,12 @@ export const VirtualStage: React.FC = () => {
             playsInline
             loop
             className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-            style={{ filter: "blur(28px) brightness(0.38) saturate(0.85)", transform: "scale(1.12)" }}
+            style={{
+              filter:
+                "blur(" + BG_PRESETS[bgLevel].blur + "px) brightness(" + BG_PRESETS[bgLevel].brightness +
+                ") saturate(1.05) contrast(1.05)",
+              transform: "scale(" + BG_PRESETS[bgLevel].scale + ")",
+            }}
           />
         )}
         <div
