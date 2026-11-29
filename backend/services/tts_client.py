@@ -200,6 +200,38 @@ def _weight_scope(client: httpx.Client, errors: list[str]) -> Iterator[dict[str,
                 errors.append(f"恢复默认权重失败：{exc}")
 
 
+VOCAL_POLISH_FILTER = "highpass=f=80,deesser=i=0.8:m=0.6:f=0.4,alimiter=limit=0.85"
+
+
+def apply_vocal_polish(wav_path) -> bool:
+    """De-ess and tame peaks without changing the line's loudness."""
+    import subprocess as _subprocess
+    from pathlib import Path as _Path
+
+    try:
+        from backend import config as _config
+    except Exception:  # pragma: no cover
+        return False
+    if not bool(getattr(_config, "TTS_VOCAL_POLISH", True)):
+        return False
+    path = _Path(wav_path)
+    if not path.is_file():
+        return False
+    temp = path.with_name(path.stem + "_polish.wav")
+    try:
+        result = _subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(path),
+             "-af", VOCAL_POLISH_FILTER, "-c:a", "pcm_s16le", str(temp)],
+            capture_output=True, text=True, timeout=180,
+        )
+    except (OSError, _subprocess.SubprocessError):
+        return False
+    if result.returncode != 0 or not temp.is_file():
+        return False
+    temp.replace(path)
+    return True
+
+
 def measure_wav_duration(wav_path: Path) -> float:
     """精确测量合成 WAV 文件时长（秒）。"""
     try:
@@ -684,6 +716,10 @@ def synthesize_segments_grouped(
 
                             _vocals = _resolve_project_vocals(script) if "_resolve_project_vocals" in globals() else None
                             match_tilt(finished_wav, _vocals, seg.start, seg.end)
+                        except Exception:
+                            pass
+                        try:
+                            apply_vocal_polish(finished_wav)
                         except Exception:
                             pass
                         actual_duration = measure_wav_duration(finished_wav)

@@ -348,3 +348,11 @@ def is_banquet_configured() -> bool:
         return True
     except RuntimeError:
         return False
+
+
+def _vocal_polish_enabled() -> bool:
+    raw = (os.environ.get("TTS_VOCAL_POLISH", "1") or "").strip().lower()
+    return raw not in {"0", "false", "no", "off", ""}
+
+
+TTS_VOCAL_POLISH = _vocal_polish_enabled()
