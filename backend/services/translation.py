@@ -222,9 +222,9 @@ class DialogueContext:
             effective_speech_sec = min(slot, max(0.55, slot * min(1.0, active_ratio * 1.15)))
             pause_sec = round(max(0.0, slot - effective_speech_sec), 2)
             pace = self.speaker_pace_scale.get(seg.speaker, 1.0)
-            budget = max(1, int(effective_speech_sec * (4.5 if cjk else 2.6) * pace))
+            budget = max(1, int(effective_speech_sec * (5.6 if cjk else 3.0) * pace))
         else:
-            budget = max(1, int(slot * (4.6 if cjk else 2.7)))
+            budget = max(1, int(slot * (5.8 if cjk else 3.2)))
         if actual_duration is not None:
             units = len(re.sub(r"\s+", "", seg.target_text)) if cjk else len(seg.target_text.split())
             if actual_duration > slot:
@@ -283,7 +283,7 @@ class DialogueContext:
                 "fidelity": "逐句完整翻译，不得摘要、概括、省略或改成名词短语",
                 "glossary": "术语按固定译法，不得同义改写",
                 "spoken_form": "中文输出中的英文缩写/单字母必须是可朗读形式",
-                "budget": "min_units/max_units 是软预算，语义完整优先",
+                "budget": "max_units 是硬上限，超出会被退回重译；压缩时删冗余修饰与语气词，不得删事实",
             },
             "batch_ids": [line.get("id") for line in lines],
             "lines": lines,
@@ -1079,6 +1079,14 @@ def translate_script(
         qa_candidates = [seg for seg in segments if seg.id in completed_ids and not seg.keep_original]
         _director_pre_qa(active_director, context, qa_candidates, log=log)
 
+    try:
+        from backend.services.length_budget import enforce_length_budget
+
+        condensed = enforce_length_budget(script, client, log, errors)
+        if condensed and log:
+            log(f"长度预算压缩：{len(condensed)} 段（{', '.join(map(str, condensed))}）")
+    except Exception:
+        pass
     try:
         repaired = repair_untranslated(script, client, log, errors)
         if repaired and log:
