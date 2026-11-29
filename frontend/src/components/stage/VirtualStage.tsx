@@ -323,8 +323,18 @@ export const VirtualStage: React.FC = () => {
   const [availableModels, setAvailableModels] = useState(LIVE2D_MODELS);
   const bgVideoRef = useRef<HTMLVideoElement | null>(null);
   const sourceVideoUrl = script?.media.source_video ?? null;
-  const [bgMode, setBgMode] = useState<"none" | "video">(sourceVideoUrl ? "video" : "none");
-  const [bgLevel, setBgLevel] = useState(0);
+  const bgKey = "stage-bg:" + (script?.project_id ?? "");
+  const [bgMode, setBgMode] = useState<"none" | "video">(() => {
+    const saved = window.localStorage.getItem(bgKey + ":mode");
+    if (saved === "none" || saved === "video") {
+      return saved;
+    }
+    return sourceVideoUrl ? "video" : "none";
+  });
+  const [bgLevel, setBgLevel] = useState(() => {
+    const saved = Number(window.localStorage.getItem(bgKey + ":level") ?? "0");
+    return Number.isFinite(saved) ? Math.min(2, Math.max(0, saved)) : 0;
+  });
   const BG_PRESETS = [
     { label: "弱", blur: 6, brightness: 0.62, scale: 1.05 },
     { label: "中", blur: 16, brightness: 0.45, scale: 1.1 },
@@ -480,6 +490,11 @@ export const VirtualStage: React.FC = () => {
       video.currentTime = currentTime;
     }
   }, [currentTime, isPlaying, bgMode]);
+
+  useEffect(() => {
+    window.localStorage.setItem(bgKey + ":mode", bgMode);
+    window.localStorage.setItem(bgKey + ":level", String(bgLevel));
+  }, [bgKey, bgMode, bgLevel]);
 
   const cueRef = useRef<AvatarActionCue | null>(null);
   const baseScaleRef = useRef(1);
