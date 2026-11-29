@@ -84,6 +84,15 @@ def check_tts_service(timeout: float = 1.5) -> bool:
         return False
 
 
+def _wav_seconds(path) -> float:
+    try:
+        import soundfile as sf
+
+        return float(sf.info(str(path)).duration)
+    except Exception:
+        return 0.0
+
+
 def _resolve_ref_for_segment(
     script: ProjectScript, character: CharacterConfig | None, segment: Segment,
 ) -> tuple[EmotionRef, Path] | None:
@@ -116,7 +125,7 @@ def _resolve_ref_for_segment(
         if exact and exact.text.strip() and exact.lang.strip():
             try:
                 path = config.resolve_media_path(exact.wav)
-                if path.is_file():
+                if path.is_file() and 3.0 <= _wav_seconds(path) <= 10.0:
                     return exact, path
             except ValueError:
                 pass

@@ -723,12 +723,7 @@ def parse_project_media(project_id: str, req: ParseRequest) -> ProjectScript:
             natural_polish=req.natural_polish,
             web_search=req.web_search,
         )
-        script = load_project_script(safe_id)
-        try:
-            _schedule_reference_build(safe_id)
-        except Exception:
-            pass
-        return script
+        return load_project_script(safe_id)
 
 
 class PerformanceAnalysisRequest(BaseModel):

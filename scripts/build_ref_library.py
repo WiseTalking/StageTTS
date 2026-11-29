@@ -96,23 +96,45 @@ def main() -> None:
     parser.add_argument("--max-per-char", type=int, default=20)
     args = parser.parse_args()
 
-    path = config.WORKSPACE_DIR / args.project_id / "script.json"
-    script = ProjectScript.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    script_path = config.WORKSPACE_DIR / args.project_id / "script.json"
+    script = ProjectScript.model_validate(json.loads(script_path.read_text(encoding="utf-8")))
     if not script.media.vocals_wav:
         raise SystemExit("项目缺少人声轨")
     source = config.resolve_media_path(script.media.vocals_wav)
     refs_root = config.WORKSPACE_DIR / args.project_id / "refs"
+    # 清理不符合 3–10 秒的参考音记录
+    for speaker, character in script.characters.items():
+        kept = {}
+        for key, ref in (character.emotion_refs or {}).items():
+            try:
+                ref_path = config.resolve_media_path(ref.wav)
+                duration = __import__("soundfile").info(str(ref_path)).duration
+            except Exception:
+                continue
+            if ref_path.is_file() and 3.0 <= duration <= 10.0:
+                kept[key] = ref
+        character.emotion_refs = kept
     refs_root.mkdir(parents=True, exist_ok=True)
 
     for speaker, character in script.characters.items():
         if speaker == "UNKNOWN":
             continue
+        if character.emotion_refs:
+            character.emotion_refs = {
+                key: value for key, value in character.emotion_refs.items() if "@" not in key
+            }
         lines = [
             seg for seg in script.segments
-            if seg.speaker == speaker and not seg.keep_original and speech_chars(seg.orig_text) >= 4
+            if seg.speaker == speaker and speech_chars(seg.orig_text) >= 4
         ]
         if not lines:
-            print(f"{speaker[-6:]}: 无可用于参考音的长句")
+            # 放宽：只用有文本的短句，后面走拼接兜底
+            lines = [
+                seg for seg in script.segments
+                if seg.speaker == speaker and speech_chars(seg.orig_text) >= 2
+            ]
+        if not lines:
+            print(f"{speaker[-6:]}: 没有任何台词语音，跳过")
             continue
 
         ordered = sorted(script.segments, key=lambda seg: seg.start)
@@ -139,7 +161,55 @@ def main() -> None:
             cps = chars / span if span > 0 else 0.0
             candidates.append({"seg": seg, "span": span, "chars": chars, "cps": cps, "text": text, "end": end})
         if not candidates:
-            print(f"{speaker[-6:]}: 无 2–8 秒的句子，跳过")
+            # 兜底：把多条短句拼接成一条 4–6 秒的参考音
+            pool = [seg for seg in lines if float(seg.end) - float(seg.start) >= 0.8]
+            pool.sort(key=lambda seg: float(seg.end) - float(seg.start), reverse=True)
+            picked = pool[:8]
+            if not picked:
+                print(f"{speaker[-6:]}: 没有可用台词，跳过")
+                continue
+            target_dir = refs_root / speaker
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target = target_dir / "concat_neutral_mid.wav"
+            parts = []
+            for idx, seg in enumerate(picked):
+                part = target_dir / f"_part{idx}.wav"
+                start = max(0.0, float(seg.start))
+                duration = max(0.2, float(seg.end) - start)
+                if cut(source, start, duration, part):
+                    parts.append(part)
+            if not parts:
+                print(f"{speaker[-6:]}: 短句拼接失败")
+                continue
+            import subprocess as sp
+
+            list_file = target_dir / "_parts.txt"
+            list_file.write_text("".join(f"file '{part.as_posix()}'\n" for part in parts), encoding="utf-8")
+            result = sp.run(
+                ["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0",
+                 "-i", str(list_file), "-ac", "1", "-ar", "32000", "-c:a", "pcm_s16le", str(target)],
+                capture_output=True, text=True, timeout=300,
+            )
+            for part in parts:
+                part.unlink(missing_ok=True)
+            list_file.unlink(missing_ok=True)
+            if result.returncode != 0 or not target.is_file():
+                print(f"{speaker[-6:]}: 短句拼接合成失败")
+                continue
+            actual_duration, rms_db, _ = analyse(target)
+            if actual_duration < 3.0 or rms_db < MIN_RMS_DB:
+                target.unlink(missing_ok=True)
+                print(f"{speaker[-6:]}: 拼接结果不足 3 秒（{actual_duration:.1f}s），跳过")
+                continue
+            polish(target)
+            text = " ".join((seg.orig_text or "").strip() for seg in picked)
+            character.emotion_refs = character.emotion_refs or {}
+            character.emotion_refs["neutral@mid"] = EmotionRef(
+                wav=f"/workspace/{args.project_id}/refs/{speaker}/{target.name}",
+                text=text.strip(),
+                lang=script.source_lang or "ja",
+            )
+            print(f"{speaker[-6:]}: 短句拼接 {len(parts)} 段 → {actual_duration:.1f}s 参考音")
             continue
 
         cps_values = [item["cps"] for item in candidates]
@@ -173,7 +243,7 @@ def main() -> None:
             if not cut(source, start, duration, target):
                 continue
             actual_duration, rms_db, centroid = analyse(target)
-            if rms_db < MIN_RMS_DB:
+            if rms_db < MIN_RMS_DB or not (3.0 <= actual_duration <= 10.0):
                 target.unlink(missing_ok=True)
                 continue
             gain = polish(target)
@@ -189,8 +259,22 @@ def main() -> None:
             registered += 1
         print(f"{speaker[-6:]}: 候选 {len(candidates)} 条 → 注册 {registered} 条（{len(chosen)} 个情绪/语速组合）")
 
+    # 收尾校验：删除文件缺失或时长不在 3–10 秒的参考音
+    import soundfile as _sf
+
+    for speaker, character in script.characters.items():
+        valid = {}
+        for key, ref in (character.emotion_refs or {}).items():
+            try:
+                ref_path = config.resolve_media_path(ref.wav)
+                if ref_path.is_file() and 3.0 <= _sf.info(str(ref_path)).duration <= 10.0:
+                    valid[key] = ref
+            except Exception:
+                continue
+        character.emotion_refs = valid
+
     if args.apply:
-        path.write_text(json.dumps(script.model_dump(mode="json"), ensure_ascii=False, indent=2), encoding="utf-8")
+        script_path.write_text(json.dumps(script.model_dump(mode="json"), ensure_ascii=False, indent=2), encoding="utf-8")
         print("script.json 已更新")
     else:
         print("dry run — 加 --apply 生效")
