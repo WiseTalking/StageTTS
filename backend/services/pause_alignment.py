@@ -15,8 +15,8 @@ from backend.schemas import ProjectScript, Segment
 from backend.services.media_mixer import apply_gentle_tempo
 from workers.prosody_worker import read_wav
 
-_MIN_SEGMENT_FOR_PAUSES_SEC = 2.5
-_MIN_PAUSE_SEC = 0.4
+_MIN_SEGMENT_FOR_PAUSES_SEC = 4.5
+_MIN_PAUSE_SEC = 0.65
 _MIN_ISLAND_SEC = 0.75
 _MAX_ISLANDS = 2
 _CLAUSE_RE = re.compile(r"[^，。！？；…,.!?;\n]+[，。！？；…,.!?;\n]*")
