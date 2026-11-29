@@ -321,6 +321,9 @@ export const VirtualStage: React.FC = () => {
   const [liveInfo, setLiveInfo] = useState("");
   const [zoom, setZoom] = useState(1.15);
   const [availableModels, setAvailableModels] = useState(LIVE2D_MODELS);
+  const bgVideoRef = useRef<HTMLVideoElement | null>(null);
+  const sourceVideoUrl = script?.media.source_video ?? null;
+  const [bgMode, setBgMode] = useState<"none" | "video">(sourceVideoUrl ? "video" : "none");
   const zoomRef = useRef(1.15);
   const lastCueKeyRef = useRef<string>("");
   const expressionRef = useRef<string[]>([]);
@@ -449,6 +452,28 @@ export const VirtualStage: React.FC = () => {
       })
       .catch(() => setCatalog(FALLBACK_ACTIONS));
   }, []);
+
+  useEffect(() => {
+    const video = bgVideoRef.current;
+    if (!video) {
+      return;
+    }
+    if (isPlaying) {
+      video.play().catch(() => undefined);
+    } else {
+      video.pause();
+    }
+  }, [isPlaying, bgMode]);
+
+  useEffect(() => {
+    const video = bgVideoRef.current;
+    if (!video || isPlaying) {
+      return;
+    }
+    if (Math.abs(video.currentTime - currentTime) > 0.3) {
+      video.currentTime = currentTime;
+    }
+  }, [currentTime, isPlaying, bgMode]);
 
   const cueRef = useRef<AvatarActionCue | null>(null);
   const baseScaleRef = useRef(1);
@@ -895,6 +920,15 @@ export const VirtualStage: React.FC = () => {
               <option value={modelUrl}>自定义模型</option>
             )}
           </select>
+          <button
+            type="button"
+            onClick={() => setBgMode((value) => (value === "video" ? "none" : "video"))}
+            disabled={!sourceVideoUrl}
+            className="h-5 rounded bg-[#1a1a1a] px-1.5 text-[10px] text-neutral-400 hover:text-neutral-200 disabled:opacity-40"
+            title="用原片画面做虚化背景"
+          >
+            背景：{bgMode === "video" ? "视频" : "纯色"}
+          </button>
           <span className="text-neutral-500">状态：{stageStatus}</span>
           {debugInfo && <span className="text-neutral-600">{debugInfo}</span>}
           {liveInfo && <span className="text-amber-500">{liveInfo}</span>}
@@ -916,6 +950,17 @@ export const VirtualStage: React.FC = () => {
               "linear-gradient(180deg, #0b0f17 0%, #0d1119 55%, #07090d 100%)",
           }}
         />
+        {bgMode === "video" && sourceVideoUrl && (
+          <video
+            ref={bgVideoRef}
+            src={sourceVideoUrl}
+            muted
+            playsInline
+            loop
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+            style={{ filter: "blur(28px) brightness(0.38) saturate(0.85)", transform: "scale(1.12)" }}
+          />
+        )}
         <div
           className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-[50%]"
           style={{
