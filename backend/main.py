@@ -810,10 +810,52 @@ def analyze_project_source(project_id: str, req: PerformanceAnalysisRequest) -> 
         )
 
 
+def _ensure_references_ready(project_id: str) -> None:
+    """Build reference audio synchronously if any speaker still lacks it."""
+    import subprocess
+    import sys
+    from pathlib import Path as _Path
+
+    from backend.schemas import ProjectScript as _ProjectScript
+
+    try:
+        script = load_project_script(project_id)
+    except FileNotFoundError:
+        return
+    missing = [
+        speaker
+        for speaker, character in script.characters.items()
+        if speaker != "UNKNOWN"
+        and not any(
+            (ref.wav or "").strip()
+            for ref in (character.emotion_refs or {}).values()
+            if ref is not None
+        )
+    ]
+    if not missing:
+        return
+    root = _Path(__file__).resolve().parent.parent
+    for name in ("build_refs_from_lines.py", "build_ref_library.py"):
+        script_path = root / "scripts" / name
+        if not script_path.is_file():
+            continue
+        try:
+            subprocess.run(
+                [sys.executable, str(script_path), project_id, "--apply"],
+                cwd=str(root), capture_output=True, text=True, timeout=1800,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+
+
 @app.post("/api/projects/{project_id}/synthesize", response_model=SynthesizeResponse)
 def synthesize_project_segments(project_id: str, req: SynthesizeRequest) -> SynthesizeResponse:
     """分组配音并执行双向时长闭环（可选自动 Agent 质检调优），返回最终剧本和仍偏离时间槽的片段。"""
     safe_id = _validate_project_id(project_id)
+    try:
+        _ensure_references_ready(safe_id)
+    except Exception:
+        pass
     result = synthesize_project(safe_id, req.segment_ids)
     if req.auto_agent_qa:
         from backend.services.synthesis import _check_duration
