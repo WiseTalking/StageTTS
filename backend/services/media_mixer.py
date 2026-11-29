@@ -417,22 +417,21 @@ def _alimiter_filter() -> str:
     return "alimiter=" + ":".join(options)
 
 
-def _build_vocal_space_filter(room_wetness: float = 0.10) -> str:
-    """Apply subtle EQ warmth, dynamic leveling, and early reflections so TTS sits inside the scene."""
+def _build_vocal_space_filter(room_wetness: float = 0.0) -> str:
+    """Keep the dub dry by default; short delays read as metallic on speech.
+
+    A very small amount of early reflection is only added when explicitly asked
+    for (VOCAL_ROOM_WETNESS > 0), using longer taps so it reads as room rather
+    than a flanger-style comb filter.
+    """
     filters: list[str] = []
     if _ffmpeg_has_filter("highpass"):
-        filters.append("highpass=f=75")
-    if _ffmpeg_has_filter("equalizer"):
-        filters.append("equalizer=f=3400:t=q:w=1.2:g=-1.4")
-    if _ffmpeg_has_filter("lowpass"):
-        filters.append("lowpass=f=15000")
+        filters.append("highpass=f=85")
     if _ffmpeg_has_filter("acompressor"):
-        filters.append("acompressor=threshold=-20dB:ratio=2.0:attack=12:release=140:makeup=1.2dB")
-    if _ffmpeg_has_filter("aecho"):
-        wet = max(0.05, min(0.16, float(room_wetness)))
-        tap1 = round(wet, 3)
-        tap2 = round(wet * 0.55, 3)
-        filters.append(f"aecho=0.90:0.88:23|41:{tap1:.3f}|{tap2:.3f}")
+        filters.append("acompressor=threshold=-18dB:ratio=1.6:attack=15:release=200:makeup=0.8dB")
+    wet = max(0.0, min(0.08, float(room_wetness)))
+    if wet > 0 and _ffmpeg_has_filter("aecho"):
+        filters.append(f"aecho=0.92:0.72:47|73:{wet:.3f}|{wet * 0.5:.3f}")
     return ",".join(filters)
 
 
@@ -482,7 +481,7 @@ def _build_audio_mix_graph(
     script: ProjectScript,
     auto_ducking: Optional[bool] = None,
     *,
-    room_wetness: float = 0.10,
+    room_wetness: float = 0.0,
 ) -> Tuple[List[str], str, bool]:
     """构建支持人声空间融合、四轨独立增益与 sidechain 自动闪避的 FFmpeg filter_complex。"""
     master = max(0.0, min(2.0, float(script.media.bgm_volume)))
