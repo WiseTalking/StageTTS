@@ -670,7 +670,6 @@ async def stream_project_parse_status(project_id: str, request: Request) -> Stre
     )
 
 
-@app.post("/api/projects/{project_id}/parse", response_model=ProjectScript)
 def _schedule_reference_build(project_id: str) -> None:
     """Kick off reference-audio construction in the background after a parse."""
     import subprocess
@@ -701,6 +700,7 @@ def _schedule_reference_build(project_id: str) -> None:
     threading.Thread(target=worker, name=f"refs-{project_id}", daemon=True).start()
 
 
+@app.post("/api/projects/{project_id}/parse", response_model=ProjectScript)
 def parse_project_media(project_id: str, req: ParseRequest) -> ProjectScript:
     """启动 env_parse 子进程执行离线解析并生成 script.json（受 GPU 单任务锁保护）。"""
     safe_id = _validate_project_id(project_id)
